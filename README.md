@@ -14,6 +14,28 @@ npm run preview    # sert dist/ (service worker actif)
 npm test           # tests unitaires (Vitest)
 ```
 
+## Applications téléchargeables
+
+| Plateforme | Format | Construction |
+|---|---|---|
+| Windows | installeur `.exe` (NSIS) et exécutable portable | `cd desktop && npm install && npm run dist:win` |
+| macOS | `.dmg` / `.zip` (signature ad hoc) | `npm run dist:mac` (sur un Mac) |
+| Linux | `.AppImage`, `.deb` | `npm run dist:linux` |
+| Android | `.apk` (Capacitor, WebView système) | `npm run build && npx cap sync android && cd android && ./gradlew assembleDebug` |
+| Tous | application web installable (PWA, hors ligne) | servir `dist/` en HTTPS |
+
+Le workflow `.github/workflows/milooze-apps.yml` exécute les tests puis construit
+l'APK Android et les installeurs Windows, macOS et Linux à chaque modification ;
+les fichiers sont téléchargeables dans l'onglet *Actions* du dépôt.
+
+- **Bureau (Electron)** : l'application web est servie par un protocole `app://`
+  privilégié (workers, WebAssembly et polices comme sur le web), sans serveur
+  local ; un PDF ouvert depuis l'explorateur (« Ouvrir avec », glisser sur
+  l'icône) s'ouvre dans l'application.
+- **Android (Capacitor)** : exports enregistrés dans *Documents › Milooze PDF* et
+  partageables par la feuille de partage du système ; bouton Retour qui ferme
+  fenêtres et tiroirs ; « Ouvrir avec Milooze PDF » depuis Fichiers, Gmail, Drive.
+
 ## Fonctionnalités
 
 **Édition native du texte du PDF** — un double-clic (double-tap sur mobile) sur un bloc
@@ -72,6 +94,32 @@ depuis les autres applications (Web Share Target), « Ouvrir avec » sur ordinat
 
 **Fiabilité** — historique immuable (Immer, fusion des gestes continus), autosauvegarde
 IndexedDB avec reprise, fichiers projet `.milooze.json`.
+
+## Performances (gros documents, téléphones)
+
+Mesuré sur trois plans de tuyauterie CAO fusionnés (107 pages, 17 Mo, jusqu'à
+1,75 million d'opérations de dessin et 36 Mo de flux décodé par page) :
+
+| Mesure | Avant | Après |
+|---|---|---|
+| Effacement natif sur la page la plus lourde | 5,1 s, +575 Mo de tas | ~0,6 s, sans pic |
+| Retour sur une page déjà vue | 14,9 s | 0,35 s |
+| Défilement de la grille (ordinateur) | 12 i/s | 43 i/s |
+| Défilement vue page / grille (profil Galaxy S24 Ultra) | — | 46 / 54 i/s |
+| Tas JavaScript en fin de session | 770 Mo | 320 Mo |
+| Export complet (107 pages) | 7,7 s | 4,1 s |
+
+Mécanismes : analyseur de flux sans conservation des opérations, cache des
+rendus de page sous budget mémoire (resserré sur mobile), vignettes dérivées des
+rendus, priorité stricte aux pages visibles, rendu net différé tant qu'une page
+ne fait que passer, libération des listes d'opérations pdf.js, tuile de détail à
+pleine résolution aux forts zooms (écrans QHD+), grille à `content-visibility`.
+
+**Stylet (S-Pen)** : pression (trait à largeur variable, identique dans le PDF),
+canvas désynchronisé, `pointerrawupdate`, échantillons fusionnés et prédits ;
+une fois le stylet détecté, le doigt fait défiler la page (rejet de paume) et le
+bouton latéral sert de gomme. Thème **noir OLED** (`#000000`), commandes
+fréquentes dans la zone du pouce.
 
 ## Architecture
 

@@ -22,6 +22,7 @@ import { FORMAT_INFO, QUALITY_INFO } from '@/export/presets';
 import { defaultBaseName, runExport, type ExportOutcome } from '@/export/runExport';
 import { useIsMobile } from '@/hooks/useMedia';
 import { downloadBlob } from '@/lib/download';
+import { isNativeApp } from '@/lib/native';
 import { canShareFile, shareFile } from '@/lib/share';
 import { cn } from '@/lib/cn';
 import { formatBytes } from '@/lib/format';
@@ -151,7 +152,7 @@ export function ExportDialog() {
     try {
       // Sur mobile, le fichier est d'abord proposé au partage système (Mail,
       // Drive, Fichiers…) : le partage exige un nouveau geste de l'utilisateur.
-      const shareFirst = mobile && typeof navigator.share === 'function' && typeof navigator.canShare === 'function';
+      const shareFirst = mobile && (isNativeApp() || (typeof navigator.share === 'function' && typeof navigator.canShare === 'function'));
       const res = await runExport(settings, baseName, setProgress, ctrl.signal, { download: !shareFirst });
       for (const w of res.warnings) toast.warning('Point d’attention', w);
       if (shareFirst && canShareFile(res.file)) {

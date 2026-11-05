@@ -3,6 +3,18 @@ export function downloadBlob(data: Blob | Uint8Array | string, fileName: string,
     data instanceof Blob
       ? data
       : new Blob([typeof data === 'string' ? data : (data as Uint8Array<ArrayBuffer>)], { type: mime });
+  // Application Android : pas de téléchargement dans la WebView, enregistrement natif.
+  if ((window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.()) {
+    void Promise.all([import('./native'), import('@/state/toastStore')]).then(async ([native, { toast }]) => {
+      try {
+        await native.saveToDevice(blob, fileName);
+        toast.success('Fichier enregistré', `Documents › Milooze PDF › ${fileName}`, { label: 'Partager', run: () => void native.shareFromDevice(blob, fileName) });
+      } catch (err) {
+        toast.error('Enregistrement impossible', err instanceof Error ? err.message : String(err));
+      }
+    });
+    return;
+  }
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;

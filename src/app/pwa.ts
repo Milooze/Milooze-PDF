@@ -7,6 +7,8 @@ import { create } from 'zustand';
 import { getDoc, useDocStore } from '@/state/documentStore';
 import { insertPdfFile, openAnyFile } from '@/state/session';
 import { toast } from '@/state/toastStore';
+import { useUiStore } from '@/state/uiStore';
+import { initNativeApp, isNativeApp } from '@/lib/native';
 
 const SHARE_CACHE = 'milooze-share';
 
@@ -63,13 +65,61 @@ async function consumeSharedFiles(): Promise<void> {
   await openFiles(files);
 }
 
+interface DesktopBridge {
+  platform: string;
+  onOpenFile(cb: (file: { name: string; bytes: Uint8Array }) => void): () => void;
+}
+
+/** Application de bureau (Electron) : pont exposé par le preload. */
+export function desktopBridge(): DesktopBridge | null {
+  return (window as unknown as { miloozeDesktop?: DesktopBridge }).miloozeDesktop ?? null;
+}
+
+
 let started = false;
 
 export function initPwa(): void {
   if (started || typeof window === 'undefined') return;
   started = true;
 
-  if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  // Fichiers ouverts avec l'application de bureau (explorateur, « Ouvrir avec »).
+  const desktop = desktopBridge();
+  desktop?.onOpenFile((f) => {
+    if (useDocStore.getState().history && !window.confirm(`Ouvrir « ${f.name} » à la place du document actuel ?`)) return;
+    void openFiles([new File([f.bytes as Uint8Array<ArrayBuffer>], f.name, { type: /\.pdf$/i.test(f.name) ? 'application/pdf' : 'application/json' })]);
+  });
+
+  // Application Android : bouton Retour et PDF ouverts depuis une autre application.
+  void initNativeApp({
+    back: () => {
+      const ui = useUiStore.getState();
+      // Fenêtres, tiroirs et menus Radix se ferment sur Échap.
+      if (document.querySelector('[role="dialog"], [role="menu"]')) {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        return true;
+      }
+      if (ui.editingTextId) {
+        (document.activeElement as HTMLElement | null)?.blur();
+        return true;
+      }
+      if (ui.diffOpen) {
+        ui.setDiffOpen(false);
+        return true;
+      }
+      if (ui.viewMode === 'grid') {
+        ui.setViewMode('page');
+        return true;
+      }
+      return false;
+    },
+    openFile: (file) => {
+      if (useDocStore.getState().history && !window.confirm(`Ouvrir « ${file.name} » à la place du document actuel ?`)) return;
+      void openFiles([file]);
+    },
+  });
+
+  // Le service worker ne sert qu'à la version web (les applications embarquent déjà tout).
+  if (import.meta.env.PROD && 'serviceWorker' in navigator && !desktop && !isNativeApp()) {
     window.addEventListener('load', () => {
       navigator.serviceWorker.register('./sw.js').catch((err) => console.warn('Service worker non enregistré', err));
     });
