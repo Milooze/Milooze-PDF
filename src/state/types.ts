@@ -1,0 +1,326 @@
+/**
+ * Modèle de document immuable de Milooze PDF.
+ *
+ * Conventions géométriques :
+ *  - toutes les longueurs sont en points PDF (1/72 de pouce) ;
+ *  - l'« espace de base » d'une page est son affichage d'origine (rotation
+ *    /Rotate du PDF source incluse), origine en haut à gauche, y vers le bas ;
+ *  - la rotation utilisateur et le recadrage s'appliquent par-dessus l'espace
+ *    de base : les éléments restent attachés au contenu quand on tourne la page.
+ */
+
+export type Rotation = 0 | 90 | 180 | 270;
+
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+export interface Margins {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+export type FontFamilyId =
+  | 'inter'
+  | 'arimo'
+  | 'carlito'
+  | 'roboto'
+  | 'open-sans'
+  | 'lato'
+  | 'tinos'
+  | 'caladea'
+  | 'source-serif'
+  | 'cousine'
+  | 'jetbrains-mono';
+export type FontWeight = 400 | 500 | 600 | 700;
+export type TextAlign = 'left' | 'center' | 'right';
+
+export interface TextStyle {
+  fontFamily: FontFamilyId;
+  fontWeight: FontWeight;
+  italic: boolean;
+  /** Corps en points. */
+  fontSize: number;
+  /** Interlignage, multiple du corps. */
+  lineHeight: number;
+  /** Approche (espacement des lettres), en points. */
+  letterSpacing: number;
+  color: string;
+  align: TextAlign;
+}
+
+interface ElementBase {
+  id: string;
+  rect: Rect;
+  createdAt: number;
+  author: string;
+  locked?: boolean;
+}
+
+export interface TextMask {
+  enabled: boolean;
+  color: string;
+  rect: Rect;
+}
+
+/** Une version du texte d'un bloc (couche delta : original, retouches humaines ou IA). */
+export interface TextRevision {
+  text: string;
+  at: number;
+  author: string;
+  source: 'original' | 'human' | 'ai';
+  /** Modèle Claude ayant proposé la version (source `ai`). */
+  model?: string;
+  instruction?: string;
+}
+
+/**
+ * Bloc de texte, nouveau ou remplaçant un bloc du PDF source (via `origin`).
+ * L'ensemble des blocs à `origin` forme la couche delta du document : le PDF
+ * source n'est jamais modifié, l'export efface les glyphes d'origine dans le
+ * flux de contenu puis écrit le nouveau texte.
+ */
+export interface TextElement extends ElementBase {
+  type: 'text';
+  text: string;
+  style: TextStyle;
+  /** Zone du texte d'origine ; aplat de repli quand l'effacement natif échoue. */
+  mask: TextMask | null;
+  /**
+   * Façon de cacher le texte d'origine : `native` efface les glyphes dans le
+   * flux de contenu (défaut), `cover` le recouvre d'un aplat.
+   */
+  erase?: 'native' | 'cover';
+  /** Dernière modification : humaine ou proposée par Claude. */
+  provenance?: { source: 'human' | 'ai'; model?: string; at: number };
+  /** Historique des versions du bloc (la première est le texte d'origine). */
+  revisions?: TextRevision[];
+  origin: {
+    /** Indices des fragments de texte pdf.js remplacés. */
+    itemIndices: number[];
+    originalText: string;
+    /** Le bloc d'origine mélangeait plusieurs polices ou graisses. */
+    mixedStyles?: boolean;
+  } | null;
+}
+
+export type MarkupKind = 'highlight' | 'underline' | 'strike';
+
+export interface MarkupElement extends ElementBase {
+  type: 'markup';
+  kind: MarkupKind;
+  /** Sous-rectangles normalisés (0–1) dans `rect`, un par ligne de texte. */
+  parts: Rect[];
+  color: string;
+  opacity: number;
+}
+
+export interface NoteElement extends ElementBase {
+  type: 'note';
+  text: string;
+  color: string;
+  resolved: boolean;
+}
+
+export type StampPreset = 'approved' | 'review' | 'ai' | 'confidential' | 'custom';
+
+export interface StampElement extends ElementBase {
+  type: 'stamp';
+  preset: StampPreset;
+  label: string;
+  color: string;
+  showMeta: boolean;
+  /** Date ISO figée à la pose du tampon. */
+  date: string;
+}
+
+export interface InkStroke {
+  /** Points normalisés (0–1) dans `rect`. */
+  points: [number, number][];
+}
+
+export interface InkElement extends ElementBase {
+  type: 'ink';
+  strokes: InkStroke[];
+  color: string;
+  width: number;
+  opacity: number;
+  signature: boolean;
+}
+
+export interface ImageElement extends ElementBase {
+  type: 'image';
+  dataUrl: string;
+  mime: 'image/png' | 'image/jpeg';
+  naturalWidth: number;
+  naturalHeight: number;
+  opacity: number;
+}
+
+export interface ShapeElement extends ElementBase {
+  type: 'shape';
+  fill: string;
+  fillOpacity: number;
+  stroke: string | null;
+  strokeWidth: number;
+}
+
+export type PageElement =
+  | TextElement
+  | MarkupElement
+  | NoteElement
+  | StampElement
+  | InkElement
+  | ImageElement
+  | ShapeElement;
+
+export type ElementType = PageElement['type'];
+
+export type PageStatus = 'draft' | 'review' | 'approved';
+
+export interface PageSourceRef {
+  sourceId: string;
+  /** Index 0 de la page dans le PDF source. */
+  index: number;
+}
+
+export interface PageModel {
+  id: string;
+  source: PageSourceRef | null;
+  /** Dimensions de l'espace de base (avant rotation utilisateur et recadrage). */
+  width: number;
+  height: number;
+  rotation: Rotation;
+  crop: Margins;
+  status: PageStatus;
+  label: string | null;
+  elements: PageElement[];
+}
+
+export interface BandContent {
+  enabled: boolean;
+  left: string;
+  center: string;
+  right: string;
+}
+
+export type PageNumberPosition = 'bottom-left' | 'bottom-center' | 'bottom-right' | 'top-right';
+
+export interface Branding {
+  header: BandContent;
+  footer: BandContent;
+  pageNumbers: {
+    enabled: boolean;
+    format: string;
+    position: PageNumberPosition;
+  };
+  watermark: {
+    enabled: boolean;
+    text: string;
+    opacity: number;
+    color: string;
+    fontSize: number;
+    angle: number;
+    tiled: boolean;
+  };
+  fontFamily: FontFamilyId;
+  fontSize: number;
+  color: string;
+  margin: number;
+  skipFirstPage: boolean;
+  dividers: boolean;
+}
+
+export interface DocumentMetadata {
+  author: string;
+  subject: string;
+  keywords: string;
+}
+
+export interface DocumentModel {
+  title: string;
+  pages: PageModel[];
+  branding: Branding;
+  metadata: DocumentMetadata;
+}
+
+/* ------------------------------------------------------------------ */
+/* Sources PDF (immuables, hors historique)                             */
+/* ------------------------------------------------------------------ */
+
+export interface SourcePageInfo {
+  width: number;
+  height: number;
+  /** Boîte visible (CropBox ∩ MediaBox) en espace utilisateur PDF. */
+  view: [number, number, number, number];
+  rotate: Rotation;
+}
+
+export interface PdfInfo {
+  title: string | null;
+  author: string | null;
+  producer: string | null;
+  creator: string | null;
+  pdfVersion: string | null;
+  /** Origine probable (générateur IA, moteur d'export…). */
+  generator: string | null;
+  outputIntent: string | null;
+  nonEmbeddedFonts: string[];
+  hasForms: boolean;
+  /** Inspection pdf-lib terminée. */
+  inspected: boolean;
+}
+
+export interface SourceDoc {
+  id: string;
+  name: string;
+  size: number;
+  pageCount: number;
+  pages: SourcePageInfo[];
+  encrypted: boolean;
+  /** pdf-lib peut réécrire le fichier (sinon l'export recompose les pages en image). */
+  editable: boolean;
+  primary: boolean;
+  info: PdfInfo;
+  importedAt: number;
+}
+
+/* ------------------------------------------------------------------ */
+/* Export                                                              */
+/* ------------------------------------------------------------------ */
+
+export type ExportFormat = 'pdf' | 'pdf-ocr' | 'markdown' | 'json';
+export type ExportQuality = 'web' | 'print' | 'archive';
+
+export interface ExportSettings {
+  format: ExportFormat;
+  quality: ExportQuality;
+  includeComments: boolean;
+  includeMarkup: boolean;
+  includeStamps: boolean;
+  applyBranding: boolean;
+  applyWatermark: boolean;
+  ocrLanguage: 'fra' | 'eng' | 'fra+eng';
+  ocrAllPages: boolean;
+  /** Recompose en image les pages masquées : le texte caché disparaît réellement du fichier. */
+  secureMasks: boolean;
+  fileSuffix: string;
+}
+
+export interface ExportPreset {
+  id: string;
+  name: string;
+  description: string;
+  builtIn: boolean;
+  settings: ExportSettings;
+}

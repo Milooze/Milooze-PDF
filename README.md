@@ -1,0 +1,141 @@
+# Milooze PDF
+
+Application web installable (PWA, build statique à chemins relatifs) pour **relire,
+corriger et exporter** des PDF générés ou retouchés par une IA, sur ordinateur comme sur
+téléphone. Tout s’exécute dans le navigateur : aucun document n’est envoyé à un serveur
+(seule la révision par Claude, optionnelle, contacte l’API Anthropic avec la clé de
+l’utilisateur).
+
+```bash
+npm install
+npm run dev        # http://localhost:5173
+npm run build      # vérification TypeScript + build de production dans dist/
+npm run preview    # sert dist/ (service worker actif)
+npm test           # tests unitaires (Vitest)
+```
+
+## Fonctionnalités
+
+**Édition native du texte du PDF** — un double-clic (double-tap sur mobile) sur un bloc
+du PDF l’ouvre en édition directement sur la page :
+- police reconnue par son nom puis **vérifiée par les métriques** (largeur réelle de
+  chaque ligne comparée à celle de chaque famille candidate, mise en forme HarfBuzz),
+  écart résiduel compensé par une approche ; corps, interlignage, alignement et couleur
+  relevés sur la page ;
+- les **glyphes d’origine sont retirés du flux de contenu** (pas recouverts) : le texte
+  voisin reste au même endroit, à 0,05 pt près ; l’aperçu, les vignettes et l’export
+  affichent la même page réécrite ; repli automatique sur un masque de couleur si une
+  police n’est pas analysable (signalé dans l’inspecteur) ;
+- **couche delta** : chaque bloc conserve son texte d’origine, l’historique de ses
+  versions (original, retouches humaines, propositions de Claude acceptées, avec modèle
+  et consigne) et la provenance de sa dernière modification ; retour à n’importe quelle
+  version, export de la couche dans le JSON.
+
+**Typographie** — mise en forme HarfBuzz (ligatures, crénage, alternances contextuelles)
+partagée par l’aperçu, la césure et l’export ; polices incorporées en Type0 / CIDFontType2
+(Identity-H) réduites par `hb-subset` en conservant les identifiants de glyphes, avec
+table ToUnicode (copier-coller et recherche exacts, ligatures comprises) ; aucun glyphe
+`.notdef` (caractère absent remplacé et signalé). Familles métriquement compatibles :
+Arimo ≈ Arial/Helvetica, Tinos ≈ Times, Cousine ≈ Courier, Carlito ≈ Calibri,
+Caladea ≈ Cambria, plus Inter, Roboto, Open Sans, Lato, Source Serif 4, JetBrains Mono.
+
+**Révision par Claude**
+- Sélecteur de modèle dans les paramètres : liste dynamique lue sur l’API Models pour
+  la clé saisie (modèles actifs, capacités : effort, sorties structurées, contexte),
+  liste par défaut sans clé (Opus 5.5, Sonnet 5.5, Haiku 5.5).
+- Révision d’un bloc ou de **toute la page** (sortie JSON structurée) : chaque
+  proposition apparaît sur la page en mini-diff « Ancien / Nouveau », à accepter ou
+  rejeter en un clic ou un tap (Entrée / Échap) ; barre de revue pour naviguer entre les
+  propositions et tout accepter ; chaque acceptation est annulable.
+- Repli serveur (`fallbacks: "default"`) sur les modèles qui le permettent, effort
+  `medium`, gestion des refus et des erreurs d’API.
+
+**Relecture** — surlignage / soulignement / barré accrochés aux lignes, notes,
+tampons, dessin, signatures, images, masques ; pages (réorganisation, insertion,
+rotation, recadrage) ; image de marque (en-têtes, pieds, numérotation, filigrane).
+
+**Comparaison** — PDF importé ↔ rendu réel de l’export : mots ajoutés / supprimés,
+décalages, diff pixel, pages déplacées ; une colonne à la fois sur téléphone.
+
+**Export** — PDF Web, Impression, Archivage PDF/A-2b (XMP, sRGB), PDF interrogeable
+(OCR Tesseract local), Markdown, JSON (avec couche delta) ; préréglages ; contrôle avant
+export ; **caviardage sécurisé** : le texte sous les masques est retiré du flux, la page
+n’est recomposée en image que si une image ou un tracé porteur d’information est touché.
+Sur mobile, le fichier exporté peut être envoyé à une autre application (partage système).
+
+**Mobile et PWA** — interface dédiée sous 768 px : barre d’outils au pouce (Pages,
+Outils, Claude, Propriétés, Comparer), tiroirs coulissants, fenêtres en feuilles,
+défilement natif au doigt, pincement pour zoomer, poignées agrandies. Application
+installable : fonctionnement hors ligne (service worker), réception des PDF partagés
+depuis les autres applications (Web Share Target), « Ouvrir avec » sur ordinateur
+(File Handling).
+
+**Fiabilité** — historique immuable (Immer, fusion des gestes continus), autosauvegarde
+IndexedDB avec reprise, fichiers projet `.milooze.json`.
+
+## Architecture
+
+```
+src/
+  engine/
+    content/        lexer du flux de contenu, métriques des polices PDF,
+                    effaceur de glyphes (état graphique et texte, XObjects Form)
+    typo/harfbuzz   mise en forme HarfBuzz partagée aperçu / mesure / export
+    fontMatch.ts    reconnaissance de police par les métriques
+    erasedPreview   page source réécrite sans les glyphes remplacés (aperçu)
+    eraseTargets    zones à effacer (blocs natifs, caviardage)
+    subset.ts       hb-subset (wasm), identifiants de glyphes conservés
+    fonts.ts        catalogue des familles, chargement FontFace + HarfBuzz
+    pdfjs / render / text / geometry / textLayout / branding
+  export/
+    fontWriter.ts   polices Type0 / CIDFontType2, TJ avec crénage, ToUnicode
+    compose.ts      copie des pages, effacement natif, dessin, OCR, PDF/A
+    structured.ts   Markdown et JSON (couche delta comprise)
+  state/            stores Zustand, commandes, historique, révisions (couche delta),
+                    propositions IA (aiStore), persistance, sessions
+  ai/               SDK Anthropic (révision de bloc, de page, API Models), catalogue
+  app/              actions, PWA (service worker, partage entrant, lancement)
+  components/       interface : layout, canvas, inspector, ai, mobile, dialogs, diff, ui
+public/             manifeste, icônes, service worker
+```
+
+Points de conception :
+
+- **Une seule géométrie.** Les éléments vivent dans l’espace d’affichage d’origine de la
+  page (points, y vers le bas) ; l’export dessine sous une matrice `cm` vérifiée contre
+  `PageViewport` de pdf.js pour les quatre rotations.
+- **Effacement exact.** L’effaceur rejoue l’état graphique et texte (q/Q, cm, Tf, Tc, Tw,
+  Tz, TL, Ts, Td, TD, Tm, T*, Tj, TJ, ', ") avec les largeurs des polices (Type0
+  Identity-H, TrueType / Type1 simples, Type3, 14 polices standard), remplace chaque
+  glyphe effacé par un décalage TJ équivalent et recopie à l’octet près tout le reste.
+- **Aperçu = export.** Même effaceur, même moteur de mise en forme et mêmes fichiers de
+  police pour l’écran et pour le PDF produit.
+
+## Tests
+
+`npm test` couvre la géométrie, l’historique, l’extraction de texte, le diff, l’export
+structuré, l’effaceur (PDF synthétiques et CV réel), la typographie (ligatures,
+crénage, ToUnicode, sous-ensemble à identifiants conservés, polices incorporées valides),
+la reconnaissance par les métriques, la couche delta et l’analyse des réponses de Claude.
+
+## Raccourcis
+
+| Action | Raccourci |
+|---|---|
+| Palette de commandes | Ctrl/⌘ K (dont « Réviser la page avec Claude ») |
+| Annuler / rétablir | Ctrl/⌘ Z, Ctrl/⌘ Maj Z |
+| Exporter / enregistrer le projet | Ctrl/⌘ S, Ctrl/⌘ Maj S |
+| Panoramique | Espace + glisser |
+| Zoom | Ctrl/⌘ + / − / 0, Maj 1 (page), Maj 2 (largeur) |
+| Outils | V, H, T, M, L, U, X, N, S, D, G, I |
+| Vue grille / comparaison | Maj G, Maj C |
+| Proposition de Claude | Entrée (accepter), Échap (rejeter) |
+
+## Limites connues
+
+- Un bloc modifié reçoit un style unique : les mélanges gras / normal dans un même
+  paragraphe sont uniformisés (l’inspecteur le signale).
+- Une approche non nulle désactive les ligatures (comme dans les navigateurs).
+- Sans caviardage sécurisé, un masque posé à la main recouvre le texte sans le
+  supprimer ; le contrôle avant export le rappelle.
+- La conformité PDF/A dépend aussi du PDF source (polices non incorporées, etc.).
