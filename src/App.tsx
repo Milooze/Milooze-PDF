@@ -4,6 +4,7 @@ import { GridView } from '@/components/canvas/GridView';
 import { ReviewBar } from '@/components/ai/ReviewBar';
 import { MobileShell } from '@/components/mobile/MobileShell';
 import { useIsMobile } from '@/hooks/useMedia';
+import { cn } from '@/lib/cn';
 import { ToolPalette } from '@/components/canvas/ToolPalette';
 import { Workspace } from '@/components/canvas/Workspace';
 import { CommandPalette } from '@/components/dialogs/CommandPalette';
@@ -52,7 +53,8 @@ function CenterPane() {
         {view === 'page' && (
           <>
             <Workspace />
-            <div className="pointer-events-none absolute inset-x-0 top-3 z-30 flex justify-center px-3">
+            {/* Téléphone : barre de revue en bas, dans la zone du pouce. */}
+            <div className={cn('pointer-events-none absolute inset-x-0 z-30 flex justify-center px-3', mobile ? 'bottom-[68px]' : 'top-3')}>
               <ReviewBar />
             </div>
             {!mobile && (
@@ -86,6 +88,8 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
+    // Barre d'état du système (Android, PWA installée) assortie au thème.
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'light' ? '#F6F7FB' : theme === 'oled' ? '#000000' : '#0B0F17');
   }, [theme]);
   useEffect(() => {
     registerDocumentFonts();

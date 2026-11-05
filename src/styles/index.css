@@ -84,6 +84,27 @@
   --mz-scroll: rgb(255 255 255 / 0.12);
 }
 
+/* Noir OLED : pixels éteints sur les écrans AMOLED (Galaxy S24 Ultra…),
+   séparations par fines lignes plutôt que par des aplats gris. */
+[data-theme='oled'] {
+  color-scheme: dark;
+  --mz-bg: #000000;
+  --mz-panel: #000000;
+  --mz-elevated: #0d0f14;
+  --mz-subtle: rgb(255 255 255 / 0.04);
+  --mz-hover: rgb(255 255 255 / 0.08);
+  --mz-line: rgb(255 255 255 / 0.11);
+  --mz-line-strong: rgb(255 255 255 / 0.18);
+  --mz-fg: #f1f3f7;
+  --mz-fg-muted: #a6aebd;
+  --mz-fg-subtle: #767f91;
+  --mz-workspace: #000000;
+  --mz-grid-dot: rgb(255 255 255 / 0.06);
+  --mz-accent-soft: rgb(99 102 241 / 0.2);
+  --mz-accent-fg: #b4bffd;
+  --mz-scroll: rgb(255 255 255 / 0.14);
+}
+
 [data-theme='light'] {
   color-scheme: light;
   --mz-bg: #f6f7fb;

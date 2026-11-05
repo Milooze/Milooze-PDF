@@ -96,7 +96,7 @@ async function build(page: PageModel, info: SourceDoc): Promise<ErasedPage | nul
   const out = await PDFDocument.create({ updateMetadata: false });
   const [copy] = await out.copyPages(srcDoc, [src.index]);
   out.addPage(copy);
-  const result = erasePage(copy, targets);
+  const result = erasePage(copy, targets, { compress: false });
   const erased = new Set(nativeEdits(page).filter((el) => nativeEraseSucceeded(el, result)).map((el) => el.id));
   if (!result.changed || !erased.size) return { source: src, erased: new Set() };
   const bytes = await out.save({ useObjectStreams: false, addDefaultPage: false, updateFieldAppearances: false });

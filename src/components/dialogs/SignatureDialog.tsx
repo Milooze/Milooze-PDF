@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button, IconButton } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
 import { Switch } from '@/components/ui/Field';
-import { inkPathD, simplifyPoints } from '@/engine/ink';
+import { inkPaths, pressureWidth, simplifyPoints } from '@/engine/ink';
 import { cn } from '@/lib/cn';
 import { placeSignature } from '@/state/mediaActions';
 import { useSettings, type SavedSignature } from '@/state/settingsStore';
@@ -14,7 +14,8 @@ const PAD_W = 560;
 const PAD_H = 200;
 const COLORS = ['#1E3A8A', '#111827', '#2563EB'];
 
-type Pt = { x: number; y: number };
+/** Point du pavé ; `p` : pression du stylet (S-Pen), absente à la souris et au doigt. */
+type Pt = { x: number; y: number; p?: number };
 
 /** Normalise des tracés absolus dans leur boîte englobante. */
 function normalize(strokes: Pt[][]): { strokes: InkStroke[]; aspect: number } | null {
@@ -26,8 +27,24 @@ function normalize(strokes: Pt[][]): { strokes: InkStroke[]; aspect: number } | 
   const h = Math.max(4, Math.max(...all.map((p) => p.y)) - y0);
   return {
     aspect: w / h,
-    strokes: strokes.map((s) => ({ points: simplifyPoints(s, 0.6).map((p) => [Math.round(((p.x - x0) / w) * 1e4) / 1e4, Math.round(((p.y - y0) / h) * 1e4) / 1e4] as [number, number]) })),
+    strokes: strokes.map((s) => {
+      const kept = simplifyPoints(s, s.some((p) => p.p !== undefined) ? 0.35 : 0.6);
+      return {
+        points: kept.map((p) => [Math.round(((p.x - x0) / w) * 1e4) / 1e4, Math.round(((p.y - y0) / h) * 1e4) / 1e4] as [number, number]),
+        ...(kept.some((p) => p.p !== undefined) ? { pressures: kept.map((p) => Math.round((p.p ?? 0.5) * 1000) / 1000) } : {}),
+      };
+    }),
   };
+}
+
+function SignaturePaths({ strokes, w, h, color }: { strokes: InkStroke[]; w: number; h: number; color: string }) {
+  const { stroke, fill } = inkPaths(strokes, w, h, 1.6);
+  return (
+    <>
+      {stroke && <path d={stroke} fill="none" stroke={color} strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" />}
+      {fill && <path d={fill} fill={color} />}
+    </>
+  );
 }
 
 function SavedThumb({ sig, onPlace, onDelete }: { sig: SavedSignature; onPlace: () => void; onDelete: () => void }) {
@@ -37,7 +54,7 @@ function SavedThumb({ sig, onPlace, onDelete }: { sig: SavedSignature; onPlace: 
     <div className="group relative">
       <button type="button" onClick={onPlace} className="flex h-16 w-[136px] items-center justify-center rounded-lg border border-line bg-white transition-colors hover:border-accent/60" title="Placer cette signature">
         <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
-          <path d={inkPathD(sig.strokes, w, h)} fill="none" stroke={sig.color} strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" />
+          <SignaturePaths strokes={sig.strokes} w={w} h={h} color={sig.color} />
         </svg>
       </button>
       <button
@@ -78,7 +95,7 @@ export function SignatureDialog() {
         c.width = PAD_W * dpr;
         c.height = PAD_H * dpr;
       }
-      const ctx = c.getContext('2d')!;
+      const ctx = c.getContext('2d', { desynchronized: true })!;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, PAD_W, PAD_H);
       ctx.strokeStyle = color;
@@ -86,19 +103,46 @@ export function SignatureDialog() {
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       const list = extra ? [...strokes, extra] : strokes;
-      const d = inkPathD(list.map((s) => ({ points: s.map((p) => [p.x, p.y] as [number, number]) })), 1, 1);
-      if (d) ctx.stroke(new Path2D(d));
+      const ink: InkStroke[] = list.map((s) => ({
+        points: s.map((p) => [p.x, p.y] as [number, number]),
+        ...(s.some((p) => p.p !== undefined) ? { pressures: s.map((p) => p.p ?? 0.5) } : {}),
+      }));
+      const { stroke, fill } = inkPaths(ink, 1, 1, width * 1.6);
+      ctx.fillStyle = color;
+      if (stroke) ctx.stroke(new Path2D(stroke));
+      if (fill) ctx.fill(new Path2D(fill));
     },
     [strokes, color, width],
   );
+
+  /** Segment dessiné tout de suite (faible latence), sans redessiner le pavé. */
+  const drawSegment = (a: Pt, b: Pt) => {
+    const c = canvasRef.current;
+    const ctx = c?.getContext('2d', { desynchronized: true });
+    if (!c || !ctx) return;
+    const k = c.width / PAD_W;
+    ctx.setTransform(k, 0, 0, k, 0, 0);
+    ctx.strokeStyle = color;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = a.p !== undefined && b.p !== undefined ? pressureWidth((a.p + b.p) / 2, width * 1.6) : width * 1.6;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+  };
 
   useEffect(() => {
     if (open) requestAnimationFrame(() => redraw());
   }, [open, redraw]);
 
-  const pos = (e: React.PointerEvent): Pt => {
+  const pos = (e: PointerEvent | React.PointerEvent): Pt => {
     const r = canvasRef.current!.getBoundingClientRect();
-    return { x: ((e.clientX - r.left) / r.width) * PAD_W, y: ((e.clientY - r.top) / r.height) * PAD_H };
+    return {
+      x: ((e.clientX - r.left) / r.width) * PAD_W,
+      y: ((e.clientY - r.top) / r.height) * PAD_H,
+      p: e.pointerType === 'pen' ? (e.pressure > 0 ? e.pressure : 0.5) : undefined,
+    };
   };
 
   const place = (sig: Pick<SavedSignature, 'strokes' | 'aspect' | 'color' | 'width'>) => {
@@ -148,15 +192,21 @@ export function SignatureDialog() {
             }}
             onPointerMove={(e) => {
               if (!drawing.current) return;
-              const p = pos(e);
-              const last = drawing.current[drawing.current.length - 1];
-              if (Math.hypot(p.x - last.x, p.y - last.y) < 1.2) return;
-              drawing.current.push(p);
-              redraw(drawing.current);
+              // Tous les échantillons du stylet (jusqu'à 240 Hz), pas seulement un par image.
+              const native = e.nativeEvent;
+              const samples = typeof native.getCoalescedEvents === 'function' && native.getCoalescedEvents().length ? native.getCoalescedEvents() : [native];
+              for (const ev of samples) {
+                const p = pos(ev);
+                const last = drawing.current[drawing.current.length - 1];
+                if (Math.hypot(p.x - last.x, p.y - last.y) < 0.8) continue;
+                drawing.current.push(p);
+                drawSegment(last, p);
+              }
             }}
             onPointerUp={() => {
               const s = drawing.current;
               drawing.current = null;
+              // Tracé définitif : contour lissé (largeur variable au stylet).
               if (s && s.length) setStrokes((prev) => [...prev, s]);
             }}
           />

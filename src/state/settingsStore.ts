@@ -5,7 +5,7 @@ import { DEFAULT_MODEL_ID, type AiModelInfo } from '@/ai/models';
 import { BUILT_IN_PRESETS, DEFAULT_EXPORT_SETTINGS } from '@/export/presets';
 import type { ExportPreset, ExportSettings, InkStroke } from './types';
 
-export type Theme = 'dark' | 'light';
+export type Theme = 'dark' | 'light' | 'oled';
 
 export interface SavedSignature {
   id: string;
@@ -84,7 +84,8 @@ export const useSettings = create<SettingsState>()(
         set({ theme });
       },
       toggleTheme() {
-        set({ theme: get().theme === 'dark' ? 'light' : 'dark' });
+        // Clair ↔ sombre ; depuis le noir OLED, retour au clair.
+        set({ theme: get().theme === 'light' ? 'dark' : 'light' });
       },
       setAuthorName(authorName) {
         set({ authorName });

@@ -11,14 +11,14 @@ import {
   rectsIntersect,
   rotationCss,
 } from '@/engine/geometry';
-import { inkPathD, simplifyPoints } from '@/engine/ink';
+import { pressureWidth, simplifyPoints } from '@/engine/ink';
 import type { TextBlock } from '@/engine/text';
 import { usePageText } from '@/hooks/usePageText';
 import { useRenderSource } from '@/hooks/useErasedPage';
 import { useIsCoarse } from '@/hooks/useMedia';
 import { sampleRegionColors } from '@/lib/color';
 import { cn } from '@/lib/cn';
-import { addElement, setElementRects, updateElement } from '@/state/commands';
+import { addElement, deleteElements, setElementRects, updateElement } from '@/state/commands';
 import { useDocStore } from '@/state/documentStore';
 import { createInk, createMarkup, createNote, createShape, createStamp, createText } from '@/state/factories';
 import { authorName } from '@/state/settingsStore';
@@ -55,12 +55,13 @@ type Gesture =
   | { type: 'markup'; kind: 'highlight' | 'underline' | 'strike'; start: Point }
   | { type: 'shape'; start: Point }
   | { type: 'textbox'; start: Point }
-  | { type: 'ink'; points: Point[] };
+  | { type: 'ink'; points: InkPoint[]; pointerId: number; live: LiveInk }
+  | { type: 'erase'; ids: Set<string>; pointerId: number }
+  | { type: 'pan'; x: number; y: number; left: number; top: number; scroller: HTMLElement };
 
 type Draft =
   | { type: 'rect'; rect: Rect; style: 'marquee' | 'shape' | 'textbox' }
-  | { type: 'markup'; kind: 'highlight' | 'underline' | 'strike'; parts: Rect[] }
-  | { type: 'ink'; points: Point[] };
+  | { type: 'markup'; kind: 'highlight' | 'underline' | 'strike'; parts: Rect[] };
 
 type Hover = { kind: 'element'; id: string } | { kind: 'block'; block: TextBlock } | { kind: 'handle'; handle: Handle } | null;
 
@@ -75,6 +76,83 @@ interface Props {
 }
 
 const DRAG_THRESHOLD_PX = 3;
+
+/** Point de tracé (pt) avec pression du stylet. */
+type InkPoint = Point & { p?: number };
+
+/** Outils où, une fois un stylet détecté, le doigt fait défiler au lieu de dessiner. */
+const STYLUS_TOOLS = new Set(['draw', 'highlight', 'underline', 'strike', 'shape']);
+
+/**
+ * Tracé en direct à faible latence : canvas « désynchronisé » (rendu hors du
+ * cycle du compositeur), échantillons fusionnés du stylet et prédiction du
+ * point suivant sur une seconde couche effacée à chaque événement.
+ */
+interface LiveInk {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  pred: HTMLCanvasElement;
+  pctx: CanvasRenderingContext2D;
+  /** Pixels du canvas par point. */
+  k: number;
+  predBox: [number, number, number, number] | null;
+}
+
+const MAX_LIVE_PIXELS = 8_000_000;
+const RAW_UPDATES = typeof window !== 'undefined' && 'onpointerrawupdate' in window;
+
+function createLiveInk(host: HTMLElement, widthPt: number, heightPt: number, scale: number, color: string): LiveInk | null {
+  let k = scale * Math.min(window.devicePixelRatio || 1, 4);
+  const px = widthPt * heightPt * k * k;
+  if (px > MAX_LIVE_PIXELS) k *= Math.sqrt(MAX_LIVE_PIXELS / px);
+  const make = (desync: boolean) => {
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(widthPt * k));
+    c.height = Math.max(1, Math.round(heightPt * k));
+    c.className = 'pointer-events-none absolute top-0 left-0';
+    c.style.width = `${widthPt * scale}px`;
+    c.style.height = `${heightPt * scale}px`;
+    const ctx = c.getContext('2d', { desynchronized: desync, alpha: true }) as CanvasRenderingContext2D | null;
+    if (!ctx) return null;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    host.appendChild(c);
+    return { c, ctx };
+  };
+  const main = make(true);
+  const pred = make(true);
+  if (!main || !pred) return null;
+  pred.ctx.globalAlpha = 0.55;
+  return { canvas: main.c, ctx: main.ctx, pred: pred.c, pctx: pred.ctx, k, predBox: null };
+}
+
+function disposeLiveInk(live: LiveInk): void {
+  for (const c of [live.canvas, live.pred]) {
+    c.width = 0;
+    c.remove();
+  }
+}
+
+/** Distance d'un point aux segments d'un tracé (pt). */
+function inkDistance(el: PageElement, p: Point): number {
+  if (el.type !== 'ink') return Infinity;
+  const { x, y, w, h } = el.rect;
+  let best = Infinity;
+  for (const s of el.strokes) {
+    for (let i = 0; i < s.points.length; i++) {
+      const ax = x + s.points[i][0] * w;
+      const ay = y + s.points[i][1] * h;
+      const [bx, by] = i + 1 < s.points.length ? [x + s.points[i + 1][0] * w, y + s.points[i + 1][1] * h] : [ax, ay];
+      const dx = bx - ax;
+      const dy = by - ay;
+      const t = dx || dy ? Math.max(0, Math.min(1, ((p.x - ax) * dx + (p.y - ay) * dy) / (dx * dx + dy * dy))) : 0;
+      best = Math.min(best, Math.hypot(p.x - (ax + t * dx), p.y - (ay + t * dy)));
+    }
+  }
+  return best;
+}
 
 /**
  * Outils « au tap » : au doigt, glisser fait défiler la page (le navigateur
@@ -101,6 +179,8 @@ export const PageView = memo(function PageView({ page, pageIndex, total, scale, 
   const [focusNote, setFocusNote] = useState<string | null>(null);
   const gesture = useRef<Gesture | null>(null);
   const lastTap = useRef<{ t: number; x: number; y: number } | null>(null);
+  const inkHostRef = useRef<HTMLDivElement>(null);
+  const [erasing, setErasing] = useState<string[]>([]);
   const lastDoubleTap = useRef(0);
   const coarse = useIsCoarse();
 
@@ -152,10 +232,112 @@ export const PageView = memo(function PageView({ page, pageIndex, total, scale, 
   /* Pointeur                                                        */
   /* -------------------------------------------------------------- */
 
+  /** Pression d'un échantillon de stylet (0 pendant un contact : appui normal). */
+  const penPressure = (ev: PointerEvent) => (ev.pressure > 0 ? ev.pressure : 0.5);
+
+  const drawInkSegment = (live: LiveInk, a: InkPoint, b: InkPoint) => {
+    const { ctx, k } = live;
+    const width = a.p !== undefined && b.p !== undefined ? pressureWidth((a.p + b.p) / 2, toolOptions.inkWidth) : toolOptions.inkWidth;
+    ctx.lineWidth = Math.max(0.5, width * k);
+    ctx.beginPath();
+    ctx.moveTo(a.x * k, a.y * k);
+    ctx.lineTo(b.x * k + (a === b ? 0.01 : 0), b.y * k);
+    ctx.stroke();
+  };
+
+  /** Ajoute les échantillons d'un événement (fusionnés) et dessine la prédiction. */
+  const appendInk = (ev: PointerEvent) => {
+    const g = gesture.current;
+    if (!g || g.type !== 'ink' || ev.pointerId !== g.pointerId) return;
+    const coalesced = typeof ev.getCoalescedEvents === 'function' ? ev.getCoalescedEvents() : [];
+    const samples = coalesced.length ? coalesced : [ev];
+    const pen = ev.pointerType === 'pen';
+    for (const ce of samples) {
+      const q = clampPoint(toBase(ce.clientX, ce.clientY));
+      const last = g.points[g.points.length - 1];
+      if (Math.hypot(q.x - last.x, q.y - last.y) * scale < 0.6) continue;
+      const pt: InkPoint = { ...q, p: pen ? penPressure(ce) : undefined };
+      drawInkSegment(g.live, last, pt);
+      g.points.push(pt);
+    }
+    // Prédiction (quelques ms d'avance) : effacée et redessinée à chaque échantillon.
+    const live = g.live;
+    if (live.predBox) {
+      const [x0, y0, x1, y1] = live.predBox;
+      live.pctx.clearRect(x0, y0, x1 - x0, y1 - y0);
+      live.predBox = null;
+    }
+    const predicted = typeof ev.getPredictedEvents === 'function' ? ev.getPredictedEvents() : [];
+    if (predicted.length && ev.type !== 'pointerup') {
+      const last = g.points[g.points.length - 1];
+      const k = live.k;
+      const width = (last.p !== undefined ? pressureWidth(last.p, toolOptions.inkWidth) : toolOptions.inkWidth) * k;
+      let x0 = last.x * k;
+      let y0 = last.y * k;
+      let x1 = x0;
+      let y1 = y0;
+      live.pctx.lineWidth = Math.max(0.5, width);
+      live.pctx.beginPath();
+      live.pctx.moveTo(last.x * k, last.y * k);
+      for (const pe of predicted) {
+        const q = clampPoint(toBase(pe.clientX, pe.clientY));
+        live.pctx.lineTo(q.x * k, q.y * k);
+        x0 = Math.min(x0, q.x * k);
+        y0 = Math.min(y0, q.y * k);
+        x1 = Math.max(x1, q.x * k);
+        y1 = Math.max(y1, q.y * k);
+      }
+      live.pctx.stroke();
+      const m = width + 2;
+      live.predBox = [x0 - m, y0 - m, x1 + m, y1 + m];
+    }
+  };
+
+  /** Gomme du stylet : tracés touchés (supprimés au relâchement). */
+  const eraseAt = (p: Point) => {
+    const g = gesture.current;
+    if (!g || g.type !== 'erase') return;
+    let changed = false;
+    for (const el of page.elements) {
+      if (el.type !== 'ink' || el.locked || g.ids.has(el.id)) continue;
+      if (inkDistance(el, p) <= Math.max(6 / scale, el.width * 1.5)) {
+        g.ids.add(el.id);
+        changed = true;
+      }
+    }
+    if (changed) setErasing([...g.ids]);
+  };
+
+  // Stylet : pointerrawupdate livre les échantillons dès leur arrivée, avant
+  // le cadencement des événements pointermove sur l'affichage.
+  useEffect(() => {
+    const el = outerRef.current;
+    if (!el || !RAW_UPDATES) return;
+    const onRaw = (ev: Event) => appendInk(ev as PointerEvent);
+    el.addEventListener('pointerrawupdate', onRaw);
+    return () => el.removeEventListener('pointerrawupdate', onRaw);
+  });
+
   const onPointerDown = (e: React.PointerEvent) => {
-    if (e.button !== 0 || spaceHeld || tool === 'hand') return;
     if ((e.target as HTMLElement).closest('[data-page-ignore]')) return;
     const ui = useUiStore.getState();
+    if (e.pointerType === 'pen' && !ui.penDetected) ui.setPenDetected(true);
+    // Un geste est en cours (stylet posé) : un second contact est une paume.
+    if (gesture.current) return;
+    // Stylet : bouton latéral ou bout gomme = gomme des tracés.
+    if (tool === 'draw' && e.pointerType === 'pen' && (e.buttons & 34) !== 0) {
+      gesture.current = { type: 'erase', ids: new Set(), pointerId: e.pointerId };
+      eraseAt(toBase(e.clientX, e.clientY));
+      e.preventDefault();
+      return;
+    }
+    if (e.button !== 0 || spaceHeld || tool === 'hand') return;
+    // Stylet détecté : sur les outils de tracé, le doigt fait défiler la page.
+    if (ui.penDetected && e.pointerType === 'touch' && STYLUS_TOOLS.has(tool)) {
+      const scroller = outerRef.current?.closest<HTMLElement>('.mz-workspace-grid');
+      if (scroller) gesture.current = { type: 'pan', x: e.clientX, y: e.clientY, left: scroller.scrollLeft, top: scroller.scrollTop, scroller };
+      return;
+    }
     if (!isActive) ui.setActivePage(page.id);
     const p = toBase(e.clientX, e.clientY);
     const author = authorName();
@@ -218,8 +400,11 @@ export const PageView = memo(function PageView({ page, pageIndex, total, scale, 
       return;
     }
     if (tool === 'draw') {
-      gesture.current = { type: 'ink', points: [p] };
-      setDraft({ type: 'ink', points: [p] });
+      const live = inkHostRef.current ? createLiveInk(inkHostRef.current, page.width, page.height, scale, toolOptions.inkColor) : null;
+      if (!live) return;
+      const pt: InkPoint = { ...clampPoint(p), p: e.pointerType === 'pen' ? penPressure(e.nativeEvent) : undefined };
+      gesture.current = { type: 'ink', points: [pt], pointerId: e.pointerId, live };
+      drawInkSegment(live, pt, pt);
       e.preventDefault();
       return;
     }
@@ -293,10 +478,17 @@ export const PageView = memo(function PageView({ page, pageIndex, total, scale, 
         break;
       }
       case 'ink': {
-        const last = g.points[g.points.length - 1];
-        if (Math.hypot(last.x - p.x, last.y - p.y) * scale < 1.5) return;
-        g.points.push(clampPoint(p));
-        setDraft({ type: 'ink', points: [...g.points] });
+        // Avec pointerrawupdate, les échantillons arrivent par l'écouteur natif.
+        if (!RAW_UPDATES) appendInk(e.nativeEvent);
+        break;
+      }
+      case 'erase': {
+        eraseAt(p);
+        break;
+      }
+      case 'pan': {
+        g.scroller.scrollLeft = g.left - (e.clientX - g.x);
+        g.scroller.scrollTop = g.top - (e.clientY - g.y);
         break;
       }
     }
@@ -368,9 +560,19 @@ export const PageView = memo(function PageView({ page, pageIndex, total, scale, 
         break;
       }
       case 'ink': {
-        const pts = simplifyPoints(g.points, 0.25);
+        appendInk(e.nativeEvent);
+        const pen = g.points.some((q) => q.p !== undefined);
+        const pts = simplifyPoints(g.points, pen ? 0.12 : 0.25);
         const ink = createInk([pts], author, { color: toolOptions.inkColor, width: toolOptions.inkWidth });
         if (ink) addElement(page.id, ink, 'Dessin à main levée');
+        // Le canvas en direct disparaît une fois le tracé définitif affiché.
+        const live = g.live;
+        requestAnimationFrame(() => requestAnimationFrame(() => disposeLiveInk(live)));
+        break;
+      }
+      case 'erase': {
+        if (g.ids.size) deleteElements([...g.ids]);
+        setErasing([]);
         break;
       }
     }
@@ -481,13 +683,16 @@ export const PageView = memo(function PageView({ page, pageIndex, total, scale, 
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={() => {
+        const g = gesture.current;
+        if (g?.type === 'ink') disposeLiveInk(g.live);
         gesture.current = null;
         setDraft(null);
+        setErasing([]);
       }}
       onPointerLeave={() => !gesture.current && setHover(null)}
       onDoubleClick={onDoubleClick}
       onPointerDownCapture={(e) => {
-        if (e.button === 0 && !spaceHeld && tool !== 'hand' && !(e.target as HTMLElement).closest('[data-page-ignore]')) {
+        if ((e.button === 0 || e.pointerType === 'pen') && !spaceHeld && tool !== 'hand' && !(e.target as HTMLElement).closest('[data-page-ignore]')) {
           (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
         }
       }}
@@ -627,21 +832,21 @@ export const PageView = memo(function PageView({ page, pageIndex, total, scale, 
                   }
                 />
               ))}
-            {draft?.type === 'ink' && (
-              <svg className="pointer-events-none absolute top-0 left-0 overflow-visible" width={page.width} height={page.height}>
-                <path
-                  d={inkPathD([{ points: draft.points.map((q) => [q.x, q.y]) }], 1, 1)}
-                  fill="none"
-                  stroke={toolOptions.inkColor}
-                  strokeWidth={toolOptions.inkWidth}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            )}
+            {erasing.length > 0 &&
+              page.elements
+                .filter((el) => erasing.includes(el.id))
+                .map((el) => (
+                  <div
+                    key={`erase-${el.id}`}
+                    className="pointer-events-none absolute rounded-[2px]"
+                    style={{ left: el.rect.x, top: el.rect.y, width: el.rect.w, height: el.rect.h, background: 'rgb(244 63 94 / 0.12)', outline: `${px}px dashed rgb(244 63 94 / 0.8)` }}
+                  />
+                ))}
 
             {editingEl && <TextEditor key={editingEl.id} el={editingEl} />}
           </div>
+          {/* Tracé en direct (canvas basse latence), en pixels CSS non mis à l'échelle. */}
+          <div ref={inkHostRef} className="pointer-events-none absolute top-0 left-0" style={{ width: page.width * scale, height: page.height * scale }} />
         </div>
       </div>
 

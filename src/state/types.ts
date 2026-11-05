@@ -147,6 +147,8 @@ export interface StampElement extends ElementBase {
 export interface InkStroke {
   /** Points normalisés (0–1) dans `rect`. */
   points: [number, number][];
+  /** Pression du stylet (0–1) par point : trait à largeur variable (S-Pen, Apple Pencil…). */
+  pressures?: number[];
 }
 
 export interface InkElement extends ElementBase {

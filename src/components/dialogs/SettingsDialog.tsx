@@ -45,6 +45,7 @@ export function SettingsDialog() {
               onChange={(t) => s.setTheme(t)}
               options={[
                 { value: 'dark', label: 'Sombre' },
+                { value: 'oled', label: 'Noir OLED', title: 'Noir pur : économise la batterie des écrans AMOLED' },
                 { value: 'light', label: 'Clair' },
               ]}
               size="md"

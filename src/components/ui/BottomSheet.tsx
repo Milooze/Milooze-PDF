@@ -46,8 +46,9 @@ export function BottomSheet({
             <D.Content asChild forceMount aria-describedby={undefined}>
               <motion.div
                 className={cn(
-                  'fixed inset-x-0 bottom-0 z-[71] flex max-h-[85dvh] flex-col rounded-t-2xl border-t border-line bg-panel text-fg shadow-2xl outline-none',
-                  height === 'tall' && 'h-[85dvh]',
+                  'fixed inset-x-0 bottom-0 z-[71] flex max-h-[82dvh] flex-col rounded-t-2xl border-t border-line bg-panel text-fg shadow-2xl outline-none',
+                  // Hauteur limitée : l'en-tête du tiroir reste à portée du pouce.
+                  height === 'tall' && 'h-[78dvh]',
                   className,
                 )}
                 initial={{ y: '100%' }}

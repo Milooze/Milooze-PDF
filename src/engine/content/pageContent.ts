@@ -44,7 +44,7 @@ export function readPageContent(page: PDFPage): Uint8Array {
  * Efface les glyphes des cibles sur une page pdf-lib (la page est modifiée en
  * place : à n'appeler que sur une copie).
  */
-export function erasePage(page: PDFPage, targets: EraseTarget[]): EraseOutput {
+export function erasePage(page: PDFPage, targets: EraseTarget[], opts: { compress?: boolean } = {}): EraseOutput {
   page.node.normalize();
   const ctx = page.doc.context;
   const resources = page.node.Resources();
@@ -70,7 +70,8 @@ export function erasePage(page: PDFPage, targets: EraseTarget[]): EraseOutput {
   const content = readPageContent(page);
   const out = eraseInContent(content, { ctx, resources, targets, registerForm });
   if (out.changed) {
-    const stream = ctx.flateStream(out.bytes);
+    // Aperçu local : pas de recompression (plusieurs secondes sur un plan CAO).
+    const stream = opts.compress === false ? ctx.stream(out.bytes) : ctx.flateStream(out.bytes);
     page.node.set(PDFName.of('Contents'), ctx.obj([ctx.register(stream)]));
   }
   return out;

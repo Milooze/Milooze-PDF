@@ -3,7 +3,7 @@ import { memo, useMemo } from 'react';
 import { cssTopForBaseline, stampLayout } from '@/engine/branding';
 import { cssFontStack } from '@/engine/fonts';
 import { denormalizeRect } from '@/engine/geometry';
-import { inkPathD } from '@/engine/ink';
+import { inkPaths } from '@/engine/ink';
 import { layoutText } from '@/engine/textLayout';
 import { useEnsureFonts, useFontVersion } from '@/hooks/useFontVersion';
 import type { PageElement, TextElement, TextStyle } from '@/state/types';
@@ -104,6 +104,17 @@ const StampBody = memo(function StampBody({ el }: { el: Extract<PageElement, { t
   );
 });
 
+/** Tracés : largeur constante (contour) ou variable selon la pression du stylet (remplissage). */
+const InkPaths = memo(function InkPaths({ el }: { el: Extract<PageElement, { type: 'ink' }> }) {
+  const { stroke, fill } = useMemo(() => inkPaths(el.strokes, el.rect.w, el.rect.h, el.width), [el.strokes, el.rect.w, el.rect.h, el.width]);
+  return (
+    <>
+      {stroke && <path d={stroke} fill="none" stroke={el.color} strokeWidth={el.width} strokeLinecap="round" strokeLinejoin="round" />}
+      {fill && <path d={fill} fill={el.color} stroke="none" />}
+    </>
+  );
+});
+
 export const ElementView = memo(function ElementView({ el, hideText }: { el: PageElement; hideText?: boolean }) {
   const { rect } = el;
   switch (el.type) {
@@ -153,7 +164,7 @@ export const ElementView = memo(function ElementView({ el, hideText }: { el: Pag
           style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h, opacity: el.opacity }}
           viewBox={`0 0 ${rect.w} ${rect.h}`}
         >
-          <path d={inkPathD(el.strokes, rect.w, rect.h)} fill="none" stroke={el.color} strokeWidth={el.width} strokeLinecap="round" strokeLinejoin="round" />
+          <InkPaths el={el} />
         </svg>
       );
     case 'image':

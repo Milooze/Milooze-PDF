@@ -74,8 +74,6 @@ const TOOLS: { id: ToolId; label: string; icon: LucideIcon }[] = [
 /** Barre supérieure compacte : menu, titre, annuler / rétablir, export. */
 function MobileTopBar({ onMenu }: { onMenu: () => void }) {
   const doc = useDoc();
-  const canUndo = useDocStore((s) => (s.history?.past.length ?? 0) > 0);
-  const canRedo = useDocStore((s) => (s.history?.future.length ?? 0) > 0);
   const dirty = useDocStore((s) => s.revision !== s.exportedRevision);
   const openDialog = useUiStore((s) => s.openDialog);
   return (
@@ -94,12 +92,6 @@ function MobileTopBar({ onMenu }: { onMenu: () => void }) {
       </div>
       {doc && (
         <>
-          <TouchButton label="Annuler" onClick={undo} disabled={!canUndo}>
-            <Undo2 className="size-5" />
-          </TouchButton>
-          <TouchButton label="Rétablir" onClick={redo} disabled={!canRedo}>
-            <Redo2 className="size-5" />
-          </TouchButton>
           <button
             type="button"
             onClick={() => openDialog('export')}
@@ -125,6 +117,27 @@ function TouchButton({ label, onClick, disabled, children, className }: { label:
     >
       {children}
     </button>
+  );
+}
+
+/**
+ * Annuler / rétablir à portée du pouce (bas droit) : sur un écran 19,5:9, la
+ * barre supérieure est hors d'atteinte en usage à une main.
+ */
+function UndoPill() {
+  const canUndo = useDocStore((s) => (s.history?.past.length ?? 0) > 0);
+  const canRedo = useDocStore((s) => (s.history?.future.length ?? 0) > 0);
+  if (!canUndo && !canRedo) return null;
+  return (
+    <div className="mz-glass pointer-events-auto absolute right-3 bottom-3 z-30 flex items-center gap-0.5 rounded-full border border-line p-0.5 shadow-lg shadow-black/30">
+      <TouchButton label="Annuler" onClick={undo} disabled={!canUndo} className="size-11">
+        <Undo2 className="size-5" />
+      </TouchButton>
+      <div className="h-6 w-px bg-line" />
+      <TouchButton label="Rétablir" onClick={redo} disabled={!canRedo} className="size-11">
+        <Redo2 className="size-5" />
+      </TouchButton>
+    </div>
   );
 }
 
@@ -195,7 +208,10 @@ function PagesSheet({ close }: { close: () => void }) {
         {act('Pivoter', <RotateCw className="size-5" />, () => active && rotatePages([active], 90))}
         {act('Dupliquer', <Copy className="size-5" />, () => active && duplicatePagesWithFeedback([active]))}
         {act('Vierge', <FilePlus2 className="size-5" />, () => insertBlankAfterActive())}
-        {act('Insérer PDF', <FileInput className="size-5" />, () => void insertPdfAfterActive())}
+        {act('Insérer PDF', <FileInput className="size-5" />, () => {
+          close();
+          void insertPdfAfterActive();
+        })}
         {act('Supprimer', <Trash2 className="size-5" />, () => active && deletePagesWithUndo([active]), true)}
       </div>
       <div className="grid grid-cols-3 gap-2">
@@ -245,6 +261,8 @@ function ToolsSheet({ close }: { close: () => void }) {
       </div>
       <p className="mt-3 text-center text-[11.5px] leading-snug text-fg-subtle">
         Touchez deux fois un texte du PDF pour le modifier. Pincez pour zoomer.
+        <br />
+        Stylet (S-Pen) : la pression module l’épaisseur du trait, le bouton latéral efface ; le doigt fait alors défiler la page.
       </p>
     </div>
   );
@@ -290,7 +308,7 @@ function AiSheet({ close }: { close: () => void }) {
 function MenuSheet({ close }: { close: () => void }) {
   const doc = useDoc();
   const theme = useSettings((s) => s.theme);
-  const toggleTheme = useSettings((s) => s.toggleTheme);
+  const setTheme = useSettings((s) => s.setTheme);
   const openDialog = useUiStore((s) => s.openDialog);
   const viewMode = useUiStore((s) => s.viewMode);
   const canInstall = useInstall((s) => !!s.prompt);
@@ -323,7 +341,13 @@ function MenuSheet({ close }: { close: () => void }) {
         </>
       )}
       <div className="my-1 h-px bg-line" />
-      {row(theme === 'dark' ? 'Thème clair' : 'Thème sombre', theme === 'dark' ? <Sun className="size-5" /> : <Moon className="size-5" />, toggleTheme)}
+      {row(
+        theme === 'light' ? 'Thème noir OLED' : theme === 'oled' ? 'Thème sombre' : 'Thème clair',
+        theme === 'dark' ? <Sun className="size-5" /> : <Moon className="size-5" />,
+        // Téléphone : clair → noir OLED (écran AMOLED) → sombre → clair.
+        () => setTheme(theme === 'light' ? 'oled' : theme === 'oled' ? 'dark' : 'light'),
+        { hint: theme === 'oled' ? 'noir OLED' : theme === 'dark' ? 'sombre' : 'clair' },
+      )}
       {row('Paramètres (clé API, modèle)', <Settings2 className="size-5" />, () => openDialog('settings'))}
       {canInstall && row('Installer l’application', <MonitorDown className="size-5" />, () => void installApp(), { hint: 'hors ligne' })}
       {doc && (
@@ -356,7 +380,10 @@ export function MobileShell({ center }: { center: ReactNode }) {
   return (
     <div className="flex h-full flex-col bg-bg text-fg">
       <MobileTopBar onMenu={() => setSheet('menu')} />
-      <main className="relative min-h-0 flex-1">{center}</main>
+      <main className="relative min-h-0 flex-1">
+        {center}
+        {doc && <UndoPill />}
+      </main>
       {doc && <ThumbBar sheet={sheet} setSheet={setSheet} />}
       <BottomSheet
         open={sheet !== null}

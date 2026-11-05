@@ -20,9 +20,10 @@ export type FitMode = 'none' | 'width' | 'page';
 export type DialogId = 'export' | 'signature' | 'shortcuts' | 'settings' | 'palette' | 'insert' | null;
 export type InspectorTab = 'element' | 'page' | 'document';
 
-export const ZOOM_MIN = 0.5;
+/** 20 % : l'ajustement à la largeur d'un téléphone (384 px) descend sous 50 %. */
+export const ZOOM_MIN = 0.2;
 export const ZOOM_MAX = 4;
-export const ZOOM_STEPS = [0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4];
+export const ZOOM_STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4];
 
 export function clampZoom(z: number): number {
   return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(z * 1000) / 1000));
@@ -93,6 +94,9 @@ interface UiState {
   setInspectorTab(tab: InspectorTab): void;
   openDialog(dialog: DialogId): void;
   setSpaceHeld(held: boolean): void;
+  /** Un stylet (S-Pen…) a été utilisé : le doigt fait défiler, le stylet dessine. */
+  penDetected: boolean;
+  setPenDetected(on: boolean): void;
   setLoading(loading: LoadingState | null): void;
   setPasswordRequest(req: PasswordRequest | null): void;
   scrollToPage(pageId: string, elementId?: string): void;
@@ -125,6 +129,7 @@ export const useUiStore = create<UiState>()((set, get) => ({
   inspectorTab: 'page',
   dialog: null,
   spaceHeld: false,
+  penDetected: false,
   loading: null,
   passwordRequest: null,
   scrollRequest: null,
@@ -178,6 +183,9 @@ export const useUiStore = create<UiState>()((set, get) => ({
   },
   openDialog(dialog) {
     set({ dialog });
+  },
+  setPenDetected(penDetected) {
+    set({ penDetected });
   },
   setSpaceHeld(spaceHeld) {
     set({ spaceHeld });

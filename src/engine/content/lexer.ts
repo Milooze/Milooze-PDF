@@ -31,12 +31,14 @@ export interface ContentOp {
   end: number;
 }
 
-const WS = new Set([0x00, 0x09, 0x0a, 0x0c, 0x0d, 0x20]);
-const DELIM = new Set([0x28, 0x29, 0x3c, 0x3e, 0x5b, 0x5d, 0x7b, 0x7d, 0x2f, 0x25]);
+/** Classes de caractères : 1 = blanc, 2 = délimiteur. Table plutôt que Set : un accès par octet. */
+const CLASS = new Uint8Array(256);
+for (const c of [0x00, 0x09, 0x0a, 0x0c, 0x0d, 0x20]) CLASS[c] = 1;
+for (const c of [0x28, 0x29, 0x3c, 0x3e, 0x5b, 0x5d, 0x7b, 0x7d, 0x2f, 0x25]) CLASS[c] = 2;
 
-const isWs = (c: number) => WS.has(c);
-const isDelim = (c: number) => DELIM.has(c);
-const isRegular = (c: number) => !isWs(c) && !isDelim(c);
+const isWs = (c: number) => CLASS[c] === 1;
+const isDelim = (c: number) => CLASS[c] === 2;
+const isRegular = (c: number) => CLASS[c] === 0;
 
 function hexVal(c: number): number {
   if (c >= 0x30 && c <= 0x39) return c - 0x30;
@@ -45,19 +47,29 @@ function hexVal(c: number): number {
   return -1;
 }
 
+/** Opérateurs courts internés : pas de nouvelle chaîne à chaque opération. */
+const OP_CACHE = new Map<number, string>();
+
+const NO_KEYWORD = Symbol('operand');
+
 export class ContentLexer {
   pos = 0;
+  /** Mot-clé lu par le dernier `readValue` qui n'a pas produit d'opérande. */
+  keyword = '';
   constructor(private readonly data: Uint8Array) {}
 
   skipWsAndComments(): void {
     const d = this.data;
-    while (this.pos < d.length) {
-      const c = d[this.pos];
-      if (isWs(c)) this.pos++;
+    const n = d.length;
+    let p = this.pos;
+    while (p < n) {
+      const c = d[p];
+      if (CLASS[c] === 1) p++;
       else if (c === 0x25) {
-        while (this.pos < d.length && d[this.pos] !== 0x0a && d[this.pos] !== 0x0d) this.pos++;
+        while (p < n && d[p] !== 0x0a && d[p] !== 0x0d) p++;
       } else break;
     }
+    this.pos = p;
   }
 
   private readLiteralString(): PdfStringValue {
@@ -142,57 +154,115 @@ export class ContentLexer {
     return { kind: 'name', value: s };
   }
 
-  private readRegular(): string {
+  /**
+   * Lit un mot régulier : nombre (décodé sans chaîne intermédiaire), booléen,
+   * null, ou mot-clé d'opérateur (renvoie NO_KEYWORD et le range dans `keyword`).
+   */
+  private readRegular(): Operand | typeof NO_KEYWORD {
     const d = this.data;
+    const n = d.length;
     const start = this.pos;
-    while (this.pos < d.length && isRegular(d[this.pos])) this.pos++;
-    let s = '';
-    for (let i = start; i < this.pos; i++) s += String.fromCharCode(d[i]);
-    return s;
+    let p = start;
+    const c0 = d[p];
+    if ((c0 >= 0x30 && c0 <= 0x39) || c0 === 0x2d || c0 === 0x2b || c0 === 0x2e) {
+      let neg = false;
+      if (c0 === 0x2d || c0 === 0x2b) {
+        neg = c0 === 0x2d;
+        p++;
+      }
+      let int = 0;
+      let digits = 0;
+      while (p < n && d[p] >= 0x30 && d[p] <= 0x39) {
+        int = int * 10 + (d[p] - 0x30);
+        p++;
+        digits++;
+      }
+      let frac = 0;
+      let scale = 1;
+      if (p < n && d[p] === 0x2e) {
+        p++;
+        while (p < n && d[p] >= 0x30 && d[p] <= 0x39) {
+          frac = frac * 10 + (d[p] - 0x30);
+          scale *= 10;
+          p++;
+          digits++;
+        }
+      }
+      if (digits > 0 && (p >= n || !isRegular(d[p]))) {
+        this.pos = p;
+        const v = scale === 1 ? int : int + frac / scale;
+        return neg ? -v : v;
+      }
+      p = start;
+    }
+    while (p < n && isRegular(d[p])) p++;
+    this.pos = p;
+    const len = p - start;
+    if (len <= 3) {
+      const key = len | (d[start] << 8) | ((len > 1 ? d[start + 1] : 0) << 16) | ((len > 2 ? d[start + 2] : 0) << 24);
+      let op = OP_CACHE.get(key);
+      if (op === undefined) {
+        op = '';
+        for (let i = start; i < p; i++) op += String.fromCharCode(d[i]);
+        OP_CACHE.set(key, op);
+      }
+      this.keyword = op;
+      return NO_KEYWORD;
+    }
+    let word = '';
+    for (let i = start; i < p; i++) word += String.fromCharCode(d[i]);
+    if (word === 'true') return true;
+    if (word === 'false') return false;
+    if (word === 'null') return null;
+    this.keyword = word;
+    return NO_KEYWORD;
   }
 
-  /** Lit un objet opérande, ou renvoie un mot-clé d'opérateur. */
-  readToken(): { operand: Operand } | { keyword: string } | null {
-    this.skipWsAndComments();
-    const d = this.data;
-    if (this.pos >= d.length) return null;
-    const c = d[this.pos];
-    if (c === 0x28) return { operand: this.readLiteralString() };
-    if (c === 0x3c) {
-      if (d[this.pos + 1] === 0x3c) {
-        this.pos += 2;
-        return { operand: this.readDict() };
-      }
-      return { operand: this.readHexString() };
-    }
-    if (c === 0x2f) return { operand: this.readName() };
-    if (c === 0x5b) {
-      this.pos++;
-      const arr: Operand[] = [];
-      for (;;) {
-        this.skipWsAndComments();
-        if (this.pos >= d.length) break;
-        if (d[this.pos] === 0x5d) {
-          this.pos++;
-          break;
+  /** Lit une valeur ; NO_KEYWORD si le jeton est un mot-clé (voir `keyword`), undefined en fin de flux. */
+  readValue(): Operand | typeof NO_KEYWORD | undefined {
+    for (;;) {
+      this.skipWsAndComments();
+      const d = this.data;
+      if (this.pos >= d.length) return undefined;
+      const c = d[this.pos];
+      if (CLASS[c] === 0) return this.readRegular();
+      if (c === 0x28) return this.readLiteralString();
+      if (c === 0x3c) {
+        if (d[this.pos + 1] === 0x3c) {
+          this.pos += 2;
+          return this.readDict();
         }
-        const t = this.readToken();
-        if (!t) break;
-        if ('operand' in t) arr.push(t.operand);
-        // Mot-clé inattendu dans un tableau : ignoré.
+        return this.readHexString();
       }
-      return { operand: arr };
-    }
-    if (c === 0x5d || c === 0x29 || c === 0x7b || c === 0x7d || c === 0x3e) {
+      if (c === 0x2f) return this.readName();
+      if (c === 0x5b) {
+        this.pos++;
+        const arr: Operand[] = [];
+        for (;;) {
+          this.skipWsAndComments();
+          if (this.pos >= d.length) break;
+          if (d[this.pos] === 0x5d) {
+            this.pos++;
+            break;
+          }
+          const v = this.readValue();
+          if (v === undefined) break;
+          if (v !== NO_KEYWORD) arr.push(v);
+          // Mot-clé inattendu dans un tableau : ignoré.
+        }
+        return arr;
+      }
+      // Délimiteur isolé (]) } >) : ignoré.
       this.pos++;
-      return this.readToken();
     }
-    const word = this.readRegular();
-    if (/^[+-]?(\d+\.?\d*|\.\d+)$/.test(word)) return { operand: parseFloat(word) };
-    if (word === 'true') return { operand: true };
-    if (word === 'false') return { operand: false };
-    if (word === 'null') return { operand: null };
-    return { keyword: word };
+  }
+
+  /** Compatibilité : lit un objet opérande, ou renvoie un mot-clé d'opérateur. */
+  readToken(): { operand: Operand } | { keyword: string } | null {
+    const v = this.readValue();
+    if (v === undefined) return null;
+    if (v === NO_KEYWORD) return { keyword: this.keyword };
+    return { operand: v };
   }
 
   private readDict(): PdfDictValue {
@@ -205,12 +275,12 @@ export class ContentLexer {
         this.pos += 2;
         break;
       }
-      const key = this.readToken();
-      if (!key) break;
-      if (!('operand' in key) || typeof key.operand !== 'object' || key.operand === null || Array.isArray(key.operand) || key.operand.kind !== 'name') continue;
-      const value = this.readToken();
-      if (!value) break;
-      entries.set(key.operand.value, 'operand' in value ? value.operand : null);
+      const key = this.readValue();
+      if (key === undefined) break;
+      if (key === NO_KEYWORD || typeof key !== 'object' || key === null || Array.isArray(key) || key.kind !== 'name') continue;
+      const value = this.readValue();
+      if (value === undefined) break;
+      entries.set(key.value, value === NO_KEYWORD ? null : value);
     }
     return { kind: 'dict', entries };
   }
@@ -233,46 +303,57 @@ export class ContentLexer {
   }
 }
 
-/** Découpe un flux de contenu en opérations. */
-export function parseContent(data: Uint8Array): ContentOp[] {
+/**
+ * Parcourt un flux de contenu opération par opération, sans conserver les
+ * opérations : `operands` est un tableau réutilisé (à ne pas retenir après
+ * le rappel). Conçu pour les flux de plusieurs dizaines de Mo (plans CAO).
+ */
+export function scanContent(data: Uint8Array, visit: (op: string, operands: Operand[], start: number, end: number) => void): void {
   const lexer = new ContentLexer(data);
-  const ops: ContentOp[] = [];
-  let operands: Operand[] = [];
+  const operands: Operand[] = [];
   let start = -1;
   for (;;) {
     lexer.skipWsAndComments();
     const tokenStart = lexer.pos;
-    const token = lexer.readToken();
-    if (!token) break;
+    const v = lexer.readValue();
+    if (v === undefined) break;
     if (start < 0) start = tokenStart;
-    if ('operand' in token) {
-      operands.push(token.operand);
+    if (v !== NO_KEYWORD) {
+      operands.push(v);
       continue;
     }
-    if (token.keyword === 'BI') {
+    const op = lexer.keyword;
+    if (op === 'BI') {
       // Image en ligne : dictionnaire jusqu'à ID, puis données binaires jusqu'à EI.
       const dict = new Map<string, Operand>();
       for (;;) {
-        const t = lexer.readToken();
-        if (!t) break;
-        if ('keyword' in t) {
-          if (t.keyword === 'ID') break;
+        const k = lexer.readValue();
+        if (k === undefined) break;
+        if (k === NO_KEYWORD) {
+          if (lexer.keyword === 'ID') break;
           continue;
         }
-        const key = t.operand;
-        if (key && typeof key === 'object' && !Array.isArray(key) && key.kind === 'name') {
-          const v = lexer.readToken();
-          if (v && 'operand' in v) dict.set(key.value, v.operand);
+        if (k && typeof k === 'object' && !Array.isArray(k) && k.kind === 'name') {
+          const val = lexer.readValue();
+          if (val !== undefined && val !== NO_KEYWORD) dict.set(k.value, val);
         }
       }
       lexer.skipInlineImageData();
-      ops.push({ op: 'BI', operands: [{ kind: 'dict', entries: dict }], start, end: lexer.pos });
+      operands.length = 0;
+      operands.push({ kind: 'dict', entries: dict });
+      visit('BI', operands, start, lexer.pos);
     } else {
-      ops.push({ op: token.keyword, operands, start, end: lexer.pos });
+      visit(op, operands, start, lexer.pos);
     }
-    operands = [];
+    operands.length = 0;
     start = -1;
   }
+}
+
+/** Découpe un flux de contenu en opérations (conserve tout : petits flux et tests). */
+export function parseContent(data: Uint8Array): ContentOp[] {
+  const ops: ContentOp[] = [];
+  scanContent(data, (op, operands, start, end) => ops.push({ op, operands: operands.slice(), start, end }));
   return ops;
 }
 

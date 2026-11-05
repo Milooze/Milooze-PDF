@@ -37,7 +37,7 @@ import { coverPaints, maskPaints } from '@/diff/model';
 import { brandingLayout, stampLayout, tokenContext } from '@/engine/branding';
 import { eraseInContent, emptyReport, type EraseReport } from '@/engine/content/eraser';
 import { erasePage, readPageContent } from '@/engine/content/pageContent';
-import { nativeEraseSucceeded, redactTargets, redactionNeedsRaster, textEraseTargets } from '@/engine/eraseTargets';
+import { isNativeEdit, nativeEraseSucceeded, redactTargets, redactionNeedsRaster, textEraseTargets } from '@/engine/eraseTargets';
 import { ensureHbFont, getFamily, hbFontFor, resolveVariant, variantKey } from '@/engine/fonts';
 import {
   applyMatrix,
@@ -49,7 +49,7 @@ import {
   normalizeRotation,
   type Matrix,
 } from '@/engine/geometry';
-import { inkPathD } from '@/engine/ink';
+import { inkPaths } from '@/engine/ink';
 import { getPdfBytes } from '@/engine/pdfjs';
 import { renderPage } from '@/engine/render';
 import { extractPageText } from '@/engine/text';
@@ -273,11 +273,15 @@ function drawElement(ctx: DrawCtx, el: PageElement, images: Map<string, PDFImage
       return;
     }
     case 'ink': {
-      const d = inkPathD(el.strokes, r.w, r.h);
-      if (!d) return;
-      page.pushOperators(pushGraphicsState(), setLineJoin(LineJoinStyle.Round));
-      page.drawSvgPath(d, { x: r.x, y: H - r.y, borderColor: pdfColor(el.color), borderWidth: el.width, borderOpacity: el.opacity, borderLineCap: LineCapStyle.Round });
-      page.pushOperators(popGraphicsState());
+      // Même géométrie qu'à l'écran : contour (souris, doigt) ou remplissage
+      // à largeur variable (pression du stylet).
+      const { stroke, fill } = inkPaths(el.strokes, r.w, r.h, el.width);
+      if (stroke) {
+        page.pushOperators(pushGraphicsState(), setLineJoin(LineJoinStyle.Round));
+        page.drawSvgPath(stroke, { x: r.x, y: H - r.y, borderColor: pdfColor(el.color), borderWidth: el.width, borderOpacity: el.opacity, borderLineCap: LineCapStyle.Round });
+        page.pushOperators(popGraphicsState());
+      }
+      if (fill) page.drawSvgPath(fill, { x: r.x, y: H - r.y, color: pdfColor(el.color), opacity: el.opacity, borderWidth: 0 });
       return;
     }
     case 'image': {
@@ -567,7 +571,10 @@ export async function composePdf(model: DocumentModel, sources: Record<string, S
       const info = src!.pages[pm.source.index];
       geo = { base: info.rotate, view: info.view };
       // Édition native : glyphes d'origine retirés du flux de contenu.
-      const pageText = await extractPageText(pm.source.sourceId, pm.source.index).catch(() => null);
+      // Texte extrait seulement si la page a des blocs natifs : sur un plan CAO,
+      // l'extraction relit un flux de plusieurs dizaines de Mo.
+      const hasNative = pm.elements.some((e) => e.type === 'text' && isNativeEdit(e));
+      const pageText = hasNative ? await extractPageText(pm.source.sourceId, pm.source.index).catch(() => null) : null;
       const targets = [...textEraseTargets(pm, pageText, info), ...(vectorRedaction.has(i) ? redactTargets(pm, info) : [])];
       if (targets.length) {
         const result = erasePage(pdfPage, targets);

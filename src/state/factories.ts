@@ -181,13 +181,15 @@ export function createStamp(preset: StampPreset, center: { x: number; y: number 
  * La boîte englobante est élargie de l'épaisseur du trait.
  */
 export function createInk(
-  absoluteStrokes: { x: number; y: number }[][],
+  /** Points absolus (pt) ; `p` : pression du stylet (0–1), si disponible. */
+  absoluteStrokes: { x: number; y: number; p?: number }[][],
   author: string,
   opts: { color: string; width: number; opacity?: number; signature?: boolean },
 ): InkElement | null {
   const pts = absoluteStrokes.flat();
   if (!pts.length) return null;
-  const pad = opts.width / 2 + 1;
+  // Le trait le plus épais d'un stylet atteint 1,4 × la largeur de base.
+  const pad = opts.width * 0.7 + 1;
   let x0 = Math.min(...pts.map((p) => p.x)) - pad;
   let y0 = Math.min(...pts.map((p) => p.y)) - pad;
   let x1 = Math.max(...pts.map((p) => p.x)) + pad;
@@ -205,6 +207,7 @@ export function createInk(
     .filter((s) => s.length > 0)
     .map((s) => ({
       points: s.map((p) => [round4((p.x - rect.x) / rect.w), round4((p.y - rect.y) / rect.h)] as [number, number]),
+      ...(s.some((p) => p.p !== undefined) ? { pressures: s.map((p) => Math.round((p.p ?? 0.5) * 1000) / 1000) } : {}),
     }));
   return {
     ...base(rect, author),

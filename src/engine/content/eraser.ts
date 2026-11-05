@@ -12,7 +12,7 @@
  */
 import { PDFDict, PDFName, PDFNumber, PDFArray, PDFRef, PDFStream, type PDFContext, type PDFObject } from 'pdf-lib';
 import { decodeCodes, encodeCodes, fontMetrics, type FontMetrics } from './fontMetrics';
-import { formatNumber, hexString, isName, isString, num, parseContent, type ContentOp, type Operand } from './lexer';
+import { formatNumber, hexString, isName, isString, num, scanContent, type Operand } from './lexer';
 
 export type Mat = [number, number, number, number, number, number];
 export type Box = [number, number, number, number];
@@ -127,8 +127,8 @@ export function eraseInContent(content: Uint8Array, ec: EraseContext): EraseOutp
   const report = ec.report ?? emptyReport();
   const fontCache = ec.fontCache ?? new Map<PDFObject, FontMetrics>();
   const depth = ec.depth ?? 0;
-  const ops = parseContent(content);
-  const replacements = new Map<number, string>();
+  /** Remplacements (plages d'octets d'opérations), dans l'ordre du flux. */
+  const replacements: { start: number; end: number; text: string }[] = [];
   const textTargets = targets.filter((t) => t.kind === 'text' || t.kind === 'redact');
   const redactTargets = targets.filter((t) => t.kind === 'redact');
 
@@ -239,9 +239,10 @@ export function eraseInContent(content: Uint8Array, ec: EraseContext): EraseOutp
     return `[${parts.join(' ')}] TJ`;
   };
 
-  const opCount = ops.length;
-  for (let i = 0; i < opCount; i++) {
-    const { op, operands } = ops[i] as ContentOp;
+  // Les tracés ne comptent que pour le caviardage : sinon, aucun calcul.
+  const trackPaths = redactTargets.length > 0;
+
+  scanContent(content, (op, operands, start, end) => {
     switch (op) {
       case 'q':
         stack.push({ ...gs });
@@ -302,7 +303,7 @@ export function eraseInContent(content: Uint8Array, ec: EraseContext): EraseOutp
       case 'TJ': {
         const items = op === 'Tj' ? [operands[0]] : Array.isArray(operands[0]) ? (operands[0] as Operand[]) : [];
         const r = show(items);
-        if (r) replacements.set(i, r);
+        if (r) replacements.push({ start, end, text: r });
         break;
       }
       case "'":
@@ -319,25 +320,29 @@ export function eraseInContent(content: Uint8Array, ec: EraseContext): EraseOutp
         tm = tlm;
         posKnown = true;
         const r = show([str]);
-        if (r) replacements.set(i, `${prefix}T* ${r}`);
+        if (r) replacements.push({ start, end, text: `${prefix}T* ${r}` });
         break;
       }
       case 'm':
       case 'l':
         pathIsRect = false;
+        if (!trackPaths) break;
         addPathPoint(num(operands[0]), num(operands[1]));
         break;
       case 'c':
         pathIsRect = false;
+        if (!trackPaths) break;
         for (let k = 0; k + 1 < operands.length; k += 2) addPathPoint(num(operands[k]), num(operands[k + 1]));
         break;
       case 'v':
       case 'y':
         pathIsRect = false;
+        if (!trackPaths) break;
         addPathPoint(num(operands[0]), num(operands[1]));
         addPathPoint(num(operands[2]), num(operands[3]));
         break;
       case 're': {
+        if (!trackPaths) break;
         const [x, y, w, h] = operands.slice(0, 4).map((v) => num(v));
         pathIsRect = pathBox === null;
         addPathPoint(x, y);
@@ -438,26 +443,23 @@ export function eraseInContent(content: Uint8Array, ec: EraseContext): EraseOutp
         });
         if (res.changed && ec.resources) {
           const newName = ec.registerForm(ec.resources, xo, res.bytes);
-          replacements.set(i, `/${newName} Do`);
+          replacements.push({ start, end, text: `/${newName} Do` });
         }
         break;
       }
       default:
         break;
     }
-  }
+  });
 
-  if (!replacements.size) return { ...report, bytes: content, changed: false };
+  if (!replacements.length) return { ...report, bytes: content, changed: false };
   const enc = new TextEncoder();
   const chunks: Uint8Array[] = [];
   let cursor = 0;
-  for (let i = 0; i < opCount; i++) {
-    const r = replacements.get(i);
-    if (r === undefined) continue;
-    const { start, end } = ops[i];
-    chunks.push(content.subarray(cursor, start));
-    chunks.push(enc.encode(`\n${r}\n`));
-    cursor = end;
+  for (const r of replacements) {
+    chunks.push(content.subarray(cursor, r.start));
+    chunks.push(enc.encode(`\n${r.text}\n`));
+    cursor = r.end;
   }
   chunks.push(content.subarray(cursor));
   const total = chunks.reduce((n, c) => n + c.length, 0);

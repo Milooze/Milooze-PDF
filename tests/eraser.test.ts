@@ -104,3 +104,37 @@ describe('effacement natif de glyphes', () => {
     expect(run([210, 310, 220, 320]).vectorHits.has('z')).toBe(true);
   });
 });
+
+describe('flux de contenu volumineux (plans CAO)', () => {
+  it('efface un libellé dans un flux de 1,5 million d’opérations sans tout garder en mémoire', async () => {
+    const doc = await PDFDocument.create();
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    const page = doc.addPage([842, 595]);
+    page.drawText('CLASSE A041', { x: 600, y: 200, size: 12, font });
+    page.drawText('Légende conservée', { x: 600, y: 180, size: 12, font });
+    // 500 000 segments de tracé (3 opérations chacun), comme un plan imprimé en PDF.
+    const parts: string[] = ['q 0.2 w'];
+    for (let i = 0; i < 500_000; i++) {
+      const x = (i * 7.31) % 800;
+      const y = (i * 3.17) % 560;
+      parts.push(`${x.toFixed(2)} ${y.toFixed(2)} m ${(x + 3.5).toFixed(2)} ${(y + 1.25).toFixed(2)} l S`);
+    }
+    parts.push('Q');
+    const drawing = doc.context.flateStream(parts.join('\n'));
+    const contents = page.node.Contents();
+    const existing = contents ? [contents] : [];
+    page.node.set(PDFName.of('Contents'), doc.context.obj([doc.context.register(drawing), ...existing.flatMap((c) => ('asArray' in c ? (c as unknown as { asArray(): unknown[] }).asArray() : [c]))] as never));
+    const bytes = await doc.save();
+    const before = await items(bytes);
+    const label = before.find((i) => i.str === 'CLASSE A041')!;
+    const t0 = performance.now();
+    const { bytes: out, report } = await eraseAndSave(bytes, 0, [{ id: 'label', rects: [[label.x - 1, label.y - 3, label.x + label.w + 1, label.y + 10]] }]);
+    const elapsed = performance.now() - t0;
+    expect(report.erased.get('label')).toBe(11); // espace compris
+    const after = (await items(out)).map((i) => i.str);
+    expect(after).not.toContain('CLASSE A041');
+    expect(after).toContain('Légende conservée');
+    // Garde-fou large (machines de CI lentes) : l'ancien analyseur dépassait 10 s.
+    expect(elapsed).toBeLessThan(8000);
+  }, 60000);
+});

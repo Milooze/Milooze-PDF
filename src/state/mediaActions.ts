@@ -74,7 +74,7 @@ export function placeSignature(sig: Pick<SavedSignature, 'strokes' | 'aspect' | 
   const h = w / Math.max(0.2, sig.aspect);
   const x = page.width - w - 56;
   const y = Math.max(24, page.height - h - 96);
-  const strokes = sig.strokes.map((s) => s.points.map(([px, py]) => ({ x: x + px * w, y: y + py * h })));
+  const strokes = sig.strokes.map((s) => s.points.map(([px, py], i) => ({ x: x + px * w, y: y + py * h, p: s.pressures?.[i] })));
   const ink = createInk(strokes, authorName(), { color: sig.color, width: sig.width, signature: true });
   if (!ink) return;
   addElement(page.id, ink, 'Signer');

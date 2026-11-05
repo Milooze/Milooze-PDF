@@ -307,8 +307,8 @@ export function TopBar() {
         <IconButton label="Palette de commandes" shortcut="Mod+K" onClick={() => openDialog('palette')}>
           <Command className="size-4" />
         </IconButton>
-        <IconButton label={theme === 'dark' ? 'Mode clair' : 'Mode sombre'} onClick={toggleTheme}>
-          {theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
+        <IconButton label={theme === 'light' ? 'Mode sombre' : 'Mode clair'} onClick={toggleTheme}>
+          {theme === 'light' ? <Moon className="size-4" /> : <Sun className="size-4" />}
         </IconButton>
         <IconButton label="Paramètres" onClick={() => openDialog('settings')}>
           <Settings2 className="size-4" />

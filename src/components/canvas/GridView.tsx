@@ -25,6 +25,7 @@ import { useSettings } from '@/state/settingsStore';
 import type { DocumentModel, PageModel } from '@/state/types';
 import { useUiStore } from '@/state/uiStore';
 import { finalSize } from '@/engine/geometry';
+import { useIsMobile } from '@/hooks/useMedia';
 import { PageThumb } from './PageThumb';
 
 const GridCard = memo(function GridCard({
@@ -49,7 +50,14 @@ const GridCard = memo(function GridCard({
   return (
     <div
       ref={setNodeRef}
-      style={{ transform: CSS.Transform.toString(transform), transition, width: width + 16 }}
+      style={{
+        transform: CSS.Transform.toString(transform),
+        transition,
+        width: width + 16,
+        // Cartes hors écran : ni mise en page ni peinture (grands documents).
+        contentVisibility: 'auto',
+        containIntrinsicSize: `${width + 16}px ${Math.round(width * (f.h / f.w)) + 52}px`,
+      }}
       className={cn('group flex flex-col items-center rounded-xl p-2 transition-colors', isDragging && 'opacity-30', selected ? 'bg-accent-soft' : 'hover:bg-hover')}
       onClick={onSelect}
       onDoubleClick={() => {
@@ -82,12 +90,16 @@ export function GridView() {
   const doc = useDoc();
   const selected = useUiStore((s) => s.selectedPageIds);
   const setSelected = useUiStore((s) => s.setSelectedPages);
-  const width = useSettings((s) => s.gridThumbWidth);
+  const storedWidth = useSettings((s) => s.gridThumbWidth);
   const setWidth = useSettings((s) => s.setGridThumbWidth);
+  const mobile = useIsMobile();
+  // Téléphone : deux colonnes qui occupent la largeur de l'écran.
+  const width = mobile ? Math.max(110, Math.floor((window.innerWidth - 24 - 12) / 2) - 16) : storedWidth;
   const [dragId, setDragId] = useState<string | null>(null);
   const [anchor, setAnchor] = useState<number | null>(null);
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    // Au doigt, appui long avant de déplacer : glisser seul fait défiler.
+    useSensor(PointerSensor, { activationConstraint: mobile ? { delay: 280, tolerance: 8 } : { distance: 6 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
   if (!doc) return null;
@@ -95,6 +107,13 @@ export function GridView() {
 
   const onSelect = (e: React.MouseEvent, index: number) => {
     const id = doc.pages[index].id;
+    if (mobile) {
+      // Un tap ouvre la page (la sélection multiple est un geste de bureau).
+      const ui = useUiStore.getState();
+      ui.setViewMode('page');
+      ui.scrollToPage(id);
+      return;
+    }
     useUiStore.getState().setActivePage(id);
     if (e.shiftKey && anchor !== null) {
       const [a, b] = [Math.min(anchor, index), Math.max(anchor, index)];
@@ -123,7 +142,7 @@ export function GridView() {
 
   return (
     <div className="flex size-full flex-col">
-      <div className="flex h-11 shrink-0 items-center gap-2 border-b border-line bg-panel/60 px-4">
+      <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-2 border-b border-line bg-panel/60 px-3 py-1.5 sm:px-4">
         {sel.length ? (
           <>
             <span className="text-[12.5px] font-medium text-fg">{sel.length} sélectionnée{sel.length > 1 ? 's' : ''}</span>
@@ -150,19 +169,23 @@ export function GridView() {
               Désélectionner
             </Button>
           </>
+        ) : mobile ? (
+          <span className="text-[12.5px] text-fg-muted">
+            Touchez pour ouvrir · <span className="text-fg-subtle">appui long puis glissez pour réorganiser</span>
+          </span>
         ) : (
           <span className="text-[12.5px] text-fg-muted">
             Glissez pour réorganiser · <span className="text-fg-subtle">Maj/Ctrl + clic pour une sélection multiple · double-clic pour ouvrir</span>
           </span>
         )}
-        <div className="ml-auto flex w-[180px] items-center gap-2">
+        <div className={cn('ml-auto w-[180px] items-center gap-2', mobile ? 'hidden' : 'flex')}>
           <ZoomOut className="size-3.5 text-fg-subtle" />
           <Slider value={width} min={120} max={360} step={10} onChange={setWidth} ariaLabel="Taille des vignettes" />
           <ZoomIn className="size-3.5 text-fg-subtle" />
         </div>
       </div>
       <div
-        className="mz-scroll mz-workspace-grid min-h-0 flex-1 overflow-y-auto p-6"
+        className="mz-scroll mz-workspace-grid min-h-0 flex-1 overflow-y-auto p-3 sm:p-6"
         onClick={(e) => {
           if (e.target === e.currentTarget) setSelected([]);
         }}
