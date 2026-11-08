@@ -36,6 +36,22 @@ describe('reconnaissance typographique par les métriques', () => {
     }
   });
 
+  it('tient compte du corps propre à chaque ligne (bloc à corps mêlés)', () => {
+    // Encadré « 02 » : lignes à 6,2 pt puis à 5,6 pt, police Helvetica (≈ Arimo).
+    const arimo = candidates.find((c) => c.family === 'arimo')!;
+    const samples = [
+      { text: '8 x M16x70/75 8.8-A2F', size: 6.2 },
+      { text: '8 x M16x75 in 8.8', size: 6.2 },
+      { text: 'Mat. List pos. 13 + 15 (p.1292 + p.1293)', size: 5.6 },
+      { text: 'Std: DIN EN 24014 - ISO 4032 - EN ISO 7089', size: 5.6 },
+    ].map((l) => ({ ...l, width: candidateWidth(arimo.hb, l.text, l.size) }));
+    const avg = samples.reduce((n, l) => n + l.size, 0) / samples.length;
+    const m = matchByMetrics(samples, avg, candidates)!;
+    expect(m.family).toBe('arimo');
+    expect(m.error).toBeLessThan(0.001);
+    expect(m.letterSpacing).toBe(0);
+  });
+
   it('privilégie la famille reconnue par son nom si elle reste proche', () => {
     const arimo = candidates.find((c) => c.family === 'arimo')!;
     const samples = LINES.map((text) => ({ text, width: candidateWidth(arimo.hb, text, 11) * 1.01 }));

@@ -35,7 +35,10 @@ export interface TextLine {
 export interface TextBlock {
   id: string;
   lines: TextLine[];
+  /** Texte en un paragraphe (lignes jointes par une espace) : structure, diff. */
   text: string;
+  /** Texte ligne à ligne (sauts de ligne du PDF conservés) : édition, IA. */
+  rawText: string;
   rect: Rect;
   size: number;
   fontName: string;
@@ -200,6 +203,7 @@ export function groupBlocks(lines: TextLine[], fragments: TextFragment[]): TextB
       id: `b${i}`,
       lines: g,
       text,
+      rawText: g.map((l) => l.text).join('\n'),
       rect,
       size,
       fontName,

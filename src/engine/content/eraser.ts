@@ -66,8 +66,34 @@ export interface EraseContext {
   registerForm: (resources: PDFDict, original: PDFStream, content: Uint8Array) => string;
   depth?: number;
   initialCtm?: Mat;
+  /** Couleur de remplissage héritée (XObject Form). */
+  initialFill?: string | null;
   fontCache?: Map<PDFObject, FontMetrics>;
   report?: EraseReport;
+  /**
+   * Sonde (lecture seule) : appelée pour chaque opération d'affichage de texte,
+   * avec sa position en espace utilisateur et sa couleur de remplissage.
+   * Les XObjects Form sont alors parcourus même hors des cibles.
+   */
+  onText?: (run: TextProbe) => void;
+}
+
+/** Texte affiché par une opération : ligne de base, étendue et couleur. */
+export interface TextProbe {
+  /** Origine (espace utilisateur). */
+  x0: number;
+  y0: number;
+  /** Fin de l'opération (NaN si les largeurs de la police sont inconnues). */
+  x1: number;
+  y1: number;
+  /** Corps apparent (pt). */
+  size: number;
+  /** Couleur de remplissage #RRGGBB, ou null si l'espace colorimétrique est inconnu. */
+  color: string | null;
+  /** Mode de rendu du texte (Tr) : 3 = invisible. */
+  mode: number;
+  /** Nom de la police (BaseFont, préfixe de sous-ensemble compris), '' si inconnue. */
+  font: string;
 }
 
 interface GState {
@@ -81,6 +107,25 @@ interface GState {
   font: FontMetrics | null;
   /** Remplissage par motif (Pattern) : peut contenir images ou texte. */
   patternFill: boolean;
+  /** Couleur de remplissage courante (#RRGGBB) ; null : inconnue. */
+  fill: string | null;
+  /** Composantes de l'espace de remplissage (1 gris, 3 RVB, 4 CMJN, 0 inconnu). */
+  fillN: number;
+  /** Mode de rendu du texte (Tr). */
+  tr: number;
+}
+
+const hex2 = (v: number) => Math.round(Math.min(1, Math.max(0, v)) * 255).toString(16).padStart(2, '0').toUpperCase();
+
+/** Couleur #RRGGBB depuis des composantes gris / RVB / CMJN. */
+export function colorFromComponents(c: number[]): string | null {
+  if (c.length === 1) return `#${hex2(c[0])}${hex2(c[0])}${hex2(c[0])}`;
+  if (c.length === 3) return `#${hex2(c[0])}${hex2(c[1])}${hex2(c[2])}`;
+  if (c.length === 4) {
+    const [C, M, Y, K] = c;
+    return `#${hex2((1 - C) * (1 - K))}${hex2((1 - M) * (1 - K))}${hex2((1 - Y) * (1 - K))}`;
+  }
+  return null;
 }
 
 function inBox(b: Box, x: number, y: number, pad = 0.5): boolean {
@@ -133,7 +178,42 @@ export function eraseInContent(content: Uint8Array, ec: EraseContext): EraseOutp
   const redactTargets = targets.filter((t) => t.kind === 'redact');
 
   const stack: GState[] = [];
-  let gs: GState = { ctm: ec.initialCtm ?? IDENTITY, tc: 0, tw: 0, th: 1, tl: 0, tfs: 0, rise: 0, font: null, patternFill: false };
+  let gs: GState = {
+    ctm: ec.initialCtm ?? IDENTITY,
+    tc: 0,
+    tw: 0,
+    th: 1,
+    tl: 0,
+    tfs: 0,
+    rise: 0,
+    font: null,
+    patternFill: false,
+    fill: ec.initialFill === undefined ? '#000000' : ec.initialFill,
+    fillN: 1,
+    tr: 0,
+  };
+  const probe = ec.onText;
+
+  /** Composantes d'un espace colorimétrique nommé (ressources de la page comprises). */
+  const colorSpaceN = (name: string): number => {
+    if (name === 'DeviceGray' || name === 'G' || name === 'CalGray') return 1;
+    if (name === 'DeviceRGB' || name === 'RGB' || name === 'CalRGB') return 3;
+    if (name === 'DeviceCMYK' || name === 'CMYK') return 4;
+    const spaces = subDict(ctx, ec.resources, 'ColorSpace');
+    const cs = lookup(ctx, spaces?.get(PDFName.of(name)));
+    if (cs instanceof PDFArray && cs.size() > 0) {
+      const family = lookup(ctx, cs.get(0));
+      const fam = family instanceof PDFName ? family.decodeText() : '';
+      if (fam === 'ICCBased') {
+        const stream = lookup(ctx, cs.get(1));
+        const n = stream instanceof PDFStream ? lookup(ctx, stream.dict.get(PDFName.of('N'))) : undefined;
+        return n instanceof PDFNumber ? n.asNumber() : 0;
+      }
+      if (fam === 'CalRGB') return 3;
+      if (fam === 'CalGray') return 1;
+    } else if (cs instanceof PDFName) return colorSpaceN(cs.decodeText());
+    return 0;
+  };
   let tm: Mat = IDENTITY;
   let tlm: Mat = IDENTITY;
   let posKnown = true;
@@ -174,8 +254,10 @@ export function eraseInContent(content: Uint8Array, ec: EraseContext): EraseOutp
     const textM = mul([gs.tfs * gs.th, 0, 0, gs.tfs, 0, gs.rise], mul(tm, gs.ctm));
     const [ox, oy] = apply(textM, 0, 0);
     const size = Math.abs(gs.tfs) * Math.hypot(gs.ctm[2], gs.ctm[3]) || 1;
+    const sizeApparent = Math.hypot(textM[2], textM[3]) || size;
     if (!font || !font.supported || gs.tfs === 0 || gs.th === 0 || !posKnown) {
       for (const t of lineNearTargets(posKnown ? ox : Number.NaN, oy, size)) report.unsupported.add(t.id);
+      if (probe && posKnown) probe({ x0: ox, y0: oy, x1: Number.NaN, y1: Number.NaN, size: sizeApparent, color: gs.fill, mode: gs.tr, font: gs.font?.name ?? '' });
       posKnown = false;
       return null;
     }
@@ -214,6 +296,7 @@ export function eraseInContent(content: Uint8Array, ec: EraseContext): EraseOutp
         const w0 = font.width(code);
         if (!Number.isFinite(w0)) {
           for (const t of lineNearTargets(Number.NaN, oy, size)) report.unsupported.add(t.id);
+          if (probe) probe({ x0: ox, y0: oy, x1: Number.NaN, y1: Number.NaN, size: sizeApparent, color: gs.fill, mode: gs.tr, font: gs.font?.name ?? '' });
           posKnown = false;
           return null;
         }
@@ -231,6 +314,10 @@ export function eraseInContent(content: Uint8Array, ec: EraseContext): EraseOutp
         }
         tm = mul([1, 0, 0, 1, tx, 0], tm);
       }
+    }
+    if (probe) {
+      const [ex, ey] = apply(mul([gs.tfs * gs.th, 0, 0, gs.tfs, 0, gs.rise], mul(tm, gs.ctm)), 0, 0);
+      probe({ x0: ox, y0: oy, x1: ex, y1: ey, size: sizeApparent, color: gs.fill, mode: gs.tr, font: gs.font?.name ?? '' });
     }
     if (!erasedHere) return null;
     flushRemoved();
@@ -349,16 +436,36 @@ export function eraseInContent(content: Uint8Array, ec: EraseContext): EraseOutp
         addPathPoint(x + w, y + h);
         break;
       }
-      case 'cs':
-        gs.patternFill = isName(operands[0]) && operands[0].value === 'Pattern';
+      case 'cs': {
+        const name = isName(operands[0]) ? operands[0].value : '';
+        gs.patternFill = name === 'Pattern';
+        gs.fillN = name === 'Pattern' ? 0 : colorSpaceN(name);
+        // Couleur initiale de l'espace : noir.
+        gs.fill = gs.fillN === 4 ? '#000000' : gs.fillN ? '#000000' : null;
         break;
-      case 'scn':
-        if (operands.length && isName(operands[operands.length - 1])) gs.patternFill = true;
+      }
+      case 'sc':
+      case 'scn': {
+        if (operands.length && isName(operands[operands.length - 1])) {
+          gs.patternFill = true;
+          gs.fill = null;
+          break;
+        }
+        const comps = operands.filter((o): o is number => typeof o === 'number');
+        gs.fill = gs.fillN && comps.length === gs.fillN ? colorFromComponents(comps) : null;
         break;
+      }
       case 'g':
       case 'rg':
-      case 'k':
+      case 'k': {
         gs.patternFill = false;
+        const comps = operands.filter((o): o is number => typeof o === 'number');
+        gs.fillN = op === 'g' ? 1 : op === 'rg' ? 3 : 4;
+        gs.fill = colorFromComponents(comps.slice(0, gs.fillN));
+        break;
+      }
+      case 'Tr':
+        gs.tr = num(operands[0]);
         break;
       case 'S':
       case 's':
@@ -419,7 +526,7 @@ export function eraseInContent(content: Uint8Array, ec: EraseContext): EraseOutp
             return v instanceof PDFNumber ? v.asNumber() : 0;
           });
           const box = transformBox(formCtm, b[0], b[1], b[2], b[3]);
-          if (!targets.some((t) => t.rects.some((r) => boxesIntersect(r, box)))) break;
+          if (!probe && !targets.some((t) => t.rects.some((r) => boxesIntersect(r, box)))) break;
         }
         if (depth >= 4 || !decoder) {
           for (const t of targets) report.unsupported.add(t.id);
@@ -438,6 +545,7 @@ export function eraseInContent(content: Uint8Array, ec: EraseContext): EraseOutp
           resources: formResources,
           depth: depth + 1,
           initialCtm: formCtm,
+          initialFill: gs.fill,
           fontCache,
           report,
         });

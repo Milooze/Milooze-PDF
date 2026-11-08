@@ -4,7 +4,8 @@ import { cssTopForBaseline, stampLayout } from '@/engine/branding';
 import { cssFontStack } from '@/engine/fonts';
 import { denormalizeRect } from '@/engine/geometry';
 import { inkPaths } from '@/engine/ink';
-import { layoutText } from '@/engine/textLayout';
+import { runStyles } from '@/engine/richText';
+import { canvasMeasurer, layoutText } from '@/engine/textLayout';
 import { useEnsureFonts, useFontVersion } from '@/hooks/useFontVersion';
 import type { PageElement, TextElement, TextStyle } from '@/state/types';
 
@@ -27,29 +28,69 @@ export function textCss(style: TextStyle): React.CSSProperties {
   };
 }
 
+/**
+ * Corps de rendu interne. Le navigateur arrondit au pixel les jambages d'une
+ * police et le demi-interlignage : à 5 ou 6 px (texte de plan), l'écart
+ * atteint ~0,75 pt. Le texte est donc composé à ce corps puis réduit.
+ */
+export const PRECISE_SIZE = 128;
+
+/** Facteur d'agrandissement interne pour un corps donné. */
+export function preciseScale(fontSize: number): number {
+  return Math.max(1, PRECISE_SIZE / Math.max(fontSize, 0.1));
+}
+
+/** Styles CSS d'un texte agrandi d'un facteur `k` (corps et approche). */
+export function scaledTextCss(style: TextStyle, k: number): React.CSSProperties {
+  return textCss({ ...style, fontSize: style.fontSize * k, letterSpacing: style.letterSpacing * k });
+}
+
+/** Texte posé exactement sur sa ligne de base (x, baseline), comme à l'export. */
+function GlyphRun({ text, style, x, baseline }: { text: string; style: TextStyle; x: number; baseline: number }) {
+  const k = preciseScale(style.fontSize);
+  const { ascent, descent } = canvasMeasurer.metrics(style);
+  const up = (style.fontSize - (ascent + descent)) / 2 + ascent;
+  const size = style.fontSize * k;
+  return (
+    <div
+      className="absolute whitespace-pre"
+      style={{
+        ...scaledTextCss(style, k),
+        left: x,
+        top: baseline - up,
+        height: size,
+        lineHeight: `${size}px`,
+        transform: k === 1 ? undefined : `scale(${1 / k})`,
+        transformOrigin: '0 0',
+      }}
+    >
+      {text}
+    </div>
+  );
+}
+
 const TextBody = memo(function TextBody({ el, hidden }: { el: TextElement; hidden?: boolean }) {
   const fontVersion = useFontVersion();
-  useEnsureFonts([el.style]);
+  const styles = useMemo(() => runStyles(el.style, el.runs), [el.style, el.runs]);
+  useEnsureFonts(styles);
   const layout = useMemo(
-    () => layoutText(el.text, el.style, el.rect.w),
+    () => layoutText(el.text, el.style, el.rect.w, canvasMeasurer, el.runs),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [el.text, el.style, el.rect.w, fontVersion],
+    [el.text, el.style, el.rect.w, el.runs, fontVersion],
   );
-  const css = textCss(el.style);
   return (
     <div
       className="pointer-events-none absolute"
       style={{ left: el.rect.x, top: el.rect.y, width: el.rect.w, height: el.rect.h, visibility: hidden ? 'hidden' : undefined }}
     >
-      {layout.lines.map((line, i) => (
-        <div
-          key={i}
-          className="absolute whitespace-pre"
-          style={{ ...css, left: line.x, top: line.top, height: layout.lineHeight, lineHeight: `${layout.lineHeight}px` }}
-        >
-          {line.text}
-        </div>
-      ))}
+      {layout.lines.map((line, i) =>
+        line.spans ? (
+          // Texte riche : chaque morceau posé sur la ligne de base calculée.
+          line.spans.map((sp, k) => <GlyphRun key={`${i}-${k}`} text={sp.text} style={sp.style} x={line.x + sp.x} baseline={line.baseline} />)
+        ) : (
+          <GlyphRun key={i} text={line.text} style={el.style} x={line.x} baseline={line.baseline} />
+        ),
+      )}
     </div>
   );
 });

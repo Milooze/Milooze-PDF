@@ -40,10 +40,21 @@ les fichiers sont téléchargeables dans l'onglet *Actions* du dépôt.
 
 **Édition native du texte du PDF** — un double-clic (double-tap sur mobile) sur un bloc
 du PDF l’ouvre en édition directement sur la page :
-- police reconnue par son nom puis **vérifiée par les métriques** (largeur réelle de
-  chaque ligne comparée à celle de chaque famille candidate, mise en forme HarfBuzz),
-  écart résiduel compensé par une approche ; corps, interlignage, alignement et couleur
-  relevés sur la page ;
+- **bloc ouvert à l’identique** : chaque ligne du PDF reste une ligne (sauts de ligne
+  conservés à l’ouverture, à la saisie, en révision IA et à l’export) et chaque
+  caractère garde sa **couleur exacte lue dans le flux de contenu** (opérateurs
+  g / rg / k / cs + sc / scn, XObjects Form compris), sa police, sa graisse, son
+  italique et son corps (texte riche par segments) ; un caractère saisi prend le style
+  du segment où se trouve le curseur ;
+- police reconnue par son nom réel (BaseFont lu dans le flux) puis **vérifiée par les
+  métriques** (largeur réelle de chaque ligne, à son propre corps, comparée à celle de
+  chaque famille candidate, mise en forme HarfBuzz) ; écart de chasse de chaque segment
+  compensé par une approche propre (largeur de ligne d’origine à ~0,02 pt près) ;
+  interlignage ajusté sur les lignes de base du PDF ;
+- texte de l’éditeur et de l’aperçu composé à un corps agrandi puis réduit : les lignes
+  tombent sur les lignes de base d’origine à ~0,05 pt près même à 5 ou 6 pt (le
+  navigateur arrondit sinon les jambages au pixel), curseur dessiné à l’échelle de
+  l’écran ;
 - les **glyphes d’origine sont retirés du flux de contenu** (pas recouverts) : le texte
   voisin reste au même endroit, à 0,05 pt près ; l’aperçu, les vignettes et l’export
   affichent la même page réécrite ; repli automatique sur un masque de couleur si une

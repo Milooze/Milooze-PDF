@@ -198,7 +198,13 @@ function collectElement(doc: PDFDocument, el: PageElement, styles: Map<string, F
     texts.push([style, text, style.letterSpacing]);
   };
   if (el.type === 'text') {
-    if (el.text.trim()) for (const line of layoutText(el.text, el.style, el.rect.w).lines) if (line.text) need(el.style, line.text);
+    if (el.text.trim()) {
+      for (const line of layoutText(el.text, el.style, el.rect.w, canvasMeasurer, el.runs).lines) {
+        // Texte riche : chaque morceau dans sa police (graisse, italique, famille).
+        if (line.spans) for (const sp of line.spans) if (sp.text.trim()) need(sp.style, sp.text);
+        if (!line.spans && line.text) need(el.style, line.text);
+      }
+    }
   } else if (el.type === 'stamp') {
     const layout = stampLayout(el);
     need(layout.label.style, layout.label.text);
@@ -220,10 +226,13 @@ function drawElement(ctx: DrawCtx, el: PageElement, images: Map<string, PDFImage
         page.drawRectangle({ x: m.x, y: H - m.y - m.h, width: m.w, height: m.h, color: pdfColor(el.mask.color) });
       }
       if (!el.text.trim()) return;
-      const layout = layoutText(el.text, el.style, r.w);
+      const layout = layoutText(el.text, el.style, r.w, canvasMeasurer, el.runs);
       for (const line of layout.lines) {
         if (!line.text) continue;
-        drawLine(ctx, line.text, r.x + line.x, r.y + line.baseline, el.style);
+        if (line.spans) {
+          // Même découpage, mêmes abscisses et même ligne de base qu'à l'écran.
+          for (const sp of line.spans) if (sp.text.trim()) drawLine(ctx, sp.text, r.x + line.x + sp.x, r.y + line.baseline, sp.style);
+        } else drawLine(ctx, line.text, r.x + line.x, r.y + line.baseline, el.style);
       }
       return;
     }

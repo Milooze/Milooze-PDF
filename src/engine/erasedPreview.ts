@@ -11,8 +11,9 @@ import { PDFDocument } from 'pdf-lib';
 import { create } from 'zustand';
 import type { PageModel, PageSourceRef, SourceDoc, TextElement } from '@/state/types';
 import { erasePage } from './content/pageContent';
+import { loadSourceDoc } from './sourceDoc';
 import { isNativeEdit, nativeEraseSucceeded, textEraseTargets } from './eraseTargets';
-import { getPdfBytes, hasPdf, onRegistryChange, openWithPdfjs, registerPdf, releasePdf } from './pdfjs';
+import { hasPdf, onRegistryChange, openWithPdfjs, registerPdf, releasePdf } from './pdfjs';
 import { extractPageText } from './text';
 
 export interface ErasedPage {
@@ -43,18 +44,7 @@ function publish(page: PageModel, erased: ReadonlySet<string>): void {
 
 const MAX_IDLE = 12;
 const cache = new Map<string, Entry>();
-const sourceDocs = new Map<string, Promise<PDFDocument>>();
 let seq = 0;
-
-function loadSourceDoc(sourceId: string): Promise<PDFDocument> {
-  let p = sourceDocs.get(sourceId);
-  if (!p) {
-    p = PDFDocument.load(getPdfBytes(sourceId), { updateMetadata: false });
-    p.catch(() => sourceDocs.delete(sourceId));
-    sourceDocs.set(sourceId, p);
-  }
-  return p;
-}
 
 /** Blocs natifs de la page dont les glyphes doivent disparaître. */
 export function nativeEdits(page: PageModel): TextElement[] {
@@ -160,7 +150,6 @@ export function releaseErased(key: string): void {
 
 /** Purge les aperçus dont la source a été fermée. */
 onRegistryChange(() => {
-  for (const id of [...sourceDocs.keys()]) if (!hasPdf(id)) sourceDocs.delete(id);
   for (const e of [...cache.values()]) {
     const derived = e.result?.source.sourceId;
     if (!hasPdf(e.baseId) || (derived?.startsWith('erased:') && !hasPdf(derived))) drop(e);

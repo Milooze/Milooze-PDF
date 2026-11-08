@@ -208,14 +208,14 @@ export const PageView = memo(function PageView({ page, pageIndex, total, scale, 
   const startEditingBlock = useCallback(
     async (block: TextBlock) => {
       try {
-        const el = await textElementFromBlock(page, block, authorName());
+        const el = await textElementFromBlock(page, block, authorName(), pageText);
         addElement(page.id, el, 'Modifier un bloc de texte');
         useUiStore.getState().setEditingText(el.id);
       } catch (err) {
         toast.error('Édition impossible', err instanceof Error ? err.message : String(err));
       }
     },
-    [page],
+    [page, pageText],
   );
 
   const sampleBackground = (r: Rect): string => {
@@ -455,7 +455,7 @@ export const PageView = memo(function PageView({ page, pageIndex, total, scale, 
             (d) => {
               d.rect.x = next.x;
               d.rect.w = Math.max(8, next.w);
-              d.rect.h = autoHeight(d.text, d.style, d.rect.w);
+              d.rect.h = autoHeight(d.text, d.style, d.rect.w, d.runs);
             },
             'Redimensionner',
             g.key,

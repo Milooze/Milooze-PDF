@@ -258,3 +258,20 @@
     opacity: 1;
   }
 }
+
+/* Curseur de l'éditeur de texte (le curseur natif, réduit avec le texte, serait invisible). */
+.mz-caret {
+  animation: mz-caret-blink 1.06s steps(1, end) 0.5s infinite;
+}
+
+@keyframes mz-caret-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mz-caret {
+    animation: none !important;
+  }
+}

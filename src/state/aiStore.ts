@@ -12,7 +12,7 @@ import { addElement, updateElement } from './commands';
 import { getDoc } from './documentStore';
 import { noteRevision } from './revisions';
 import { authorName, useSettings } from './settingsStore';
-import { autoHeight, textElementFromBlock } from './textOps';
+import { setElementText, textElementFromBlock } from './textOps';
 import { toast } from './toastStore';
 import type { PageModel, TextElement } from './types';
 import { useUiStore } from './uiStore';
@@ -178,7 +178,7 @@ export async function reviewPage(page: PageModel, instruction = PAGE_REVIEW_PROM
     const text = await extractPageText(page.source.sourceId, page.source.index).catch(() => null);
     for (const block of text?.blocks ?? []) {
       if (!block.text.trim() || elementForBlock(page, block)) continue;
-      targets.set(String(++n), { target: { kind: 'block', block }, text: block.text });
+      targets.set(String(++n), { target: { kind: 'block', block }, text: block.rawText });
     }
   }
   if (!targets.size) {
@@ -267,8 +267,7 @@ export async function acceptProposal(id: string): Promise<boolean> {
       updateElement<TextElement>(
         found.el.id,
         (d) => {
-          d.text = p.after;
-          d.rect.h = autoHeight(p.after, d.style, d.rect.w);
+          setElementText(d, p.after);
           noteRevision(d, 'ai', meta);
         },
         label(p),
@@ -281,16 +280,14 @@ export async function acceptProposal(id: string): Promise<boolean> {
         updateElement<TextElement>(
           existing.id,
           (d) => {
-            d.text = p.after;
-            d.rect.h = autoHeight(p.after, d.style, d.rect.w);
+            setElementText(d, p.after);
             noteRevision(d, 'ai', meta);
           },
           label(p),
         );
       } else {
         const el = await textElementFromBlock(page, p.target.block, authorName());
-        el.text = p.after;
-        el.rect.h = autoHeight(p.after, el.style, el.rect.w);
+        setElementText(el, p.after);
         noteRevision(el, 'ai', meta);
         addElement(page.id, el, label(p));
       }

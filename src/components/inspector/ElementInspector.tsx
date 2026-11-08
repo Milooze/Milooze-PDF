@@ -38,7 +38,8 @@ import { STAMP_PRESETS } from '@/state/factories';
 import { noteRevision } from '@/state/revisions';
 import { authorName, useSettings } from '@/state/settingsStore';
 import { modelInfo } from '@/ai/models';
-import { autoHeight, fitLetterSpacing, fitSizeForOverflow, textOverflow } from '@/state/textOps';
+import { autoHeight, fitLetterSpacing, fitSizeForOverflow, setElementText, textOverflow } from '@/state/textOps';
+import { clearRunAttr, cloneRuns } from '@/engine/richText';
 import type {
   FontFamilyId,
   FontWeight,
@@ -72,7 +73,7 @@ function GeometrySection({ el, page }: { el: PageElement; page: PageModel }) {
   const set = (k: 'x' | 'y' | 'w' | 'h', v: number) =>
     upd(el, 'Géométrie', (d) => {
       d.rect[k] = v;
-      if (d.type === 'text' && k === 'w') d.rect.h = autoHeight(d.text, d.style, v);
+      if (d.type === 'text' && k === 'w') d.rect.h = autoHeight(d.text, d.style, v, d.runs);
     });
   return (
     <Section title="Géométrie">
@@ -116,7 +117,18 @@ function TypographySection({ el }: { el: TextElement }) {
   const setStyle = (label: string, patch: Partial<TextStyle>) =>
     upd(el, label, (d) => {
       Object.assign(d.style, patch);
-      d.rect.h = autoHeight(d.text, d.style, d.rect.w);
+      // Couleur, graisse, italique ou police choisis ici valent pour tout le bloc ;
+      // un changement de corps garde les écarts relatifs entre segments.
+      let runs = d.runs ? cloneRuns(d.runs) : undefined;
+      if (patch.color !== undefined) runs = clearRunAttr(runs, 'color');
+      if (patch.fontWeight !== undefined) runs = clearRunAttr(runs, 'fontWeight');
+      if (patch.italic !== undefined) runs = clearRunAttr(runs, 'italic');
+      if (patch.fontFamily !== undefined) runs = clearRunAttr(runs, 'fontFamily');
+      // Les approches d'origine sont propres à la police détectée.
+      if (patch.fontFamily !== undefined || patch.letterSpacing !== undefined) runs = clearRunAttr(runs, 'letterSpacing');
+      if (runs) d.runs = runs;
+      else delete d.runs;
+      d.rect.h = autoHeight(d.text, d.style, d.rect.w, d.runs);
     });
   const weights = weightsFor(s.fontFamily);
   return (
@@ -211,7 +223,7 @@ function OverflowSection({ el }: { el: TextElement }) {
             const size = fitSizeForOverflow(el);
             upd(el, 'Ajuster le corps', (d) => {
               d.style.fontSize = size;
-              d.rect.h = autoHeight(d.text, d.style, d.rect.w);
+              d.rect.h = autoHeight(d.text, d.style, d.rect.w, d.runs);
             }, false);
           }}
         >
@@ -224,7 +236,7 @@ function OverflowSection({ el }: { el: TextElement }) {
             upd(el, 'Resserrer l’interlignage', (d) => {
               const target = Math.max(0.9, d.style.lineHeight - 0.1);
               d.style.lineHeight = Math.round(target * 100) / 100;
-              d.rect.h = autoHeight(d.text, d.style, d.rect.w);
+              d.rect.h = autoHeight(d.text, d.style, d.rect.w, d.runs);
             }, false)
           }
         >
@@ -236,8 +248,12 @@ function OverflowSection({ el }: { el: TextElement }) {
           onClick={() => {
             const ls = fitLetterSpacing(el);
             upd(el, 'Resserrer l’approche', (d) => {
-              d.style.letterSpacing = Math.round(ls * 100) / 100;
-              d.rect.h = autoHeight(d.text, d.style, d.rect.w);
+              // Les approches propres aux segments suivent le même resserrement.
+              const next = Math.round(ls * 100) / 100;
+              const delta = next - d.style.letterSpacing;
+              if (d.runs) for (const r of d.runs) if (r.letterSpacing !== undefined) r.letterSpacing = Math.round((r.letterSpacing + delta) * 1000) / 1000;
+              d.style.letterSpacing = next;
+              d.rect.h = autoHeight(d.text, d.style, d.rect.w, d.runs);
             }, false);
           }}
         >
@@ -276,8 +292,12 @@ function RevisionsSection({ el }: { el: TextElement }) {
       el,
       'Rétablir une version',
       (d) => {
+        // Version rétablie à l'identique : texte et segments de style.
         d.text = r.text;
-        d.rect.h = autoHeight(r.text, d.style, d.rect.w);
+        const runs = cloneRuns(r.runs);
+        if (runs) d.runs = runs;
+        else delete d.runs;
+        d.rect.h = autoHeight(r.text, d.style, d.rect.w, d.runs);
         noteRevision(d, 'human', { author: authorName(), instruction: `Version du ${formatDateTime(r.at)} rétablie` });
       },
       false,
@@ -390,8 +410,7 @@ function TextInspector({ el, page }: { el: TextElement; page: PageModel }) {
           onChange={(e) => {
             const text = e.target.value;
             upd(el, 'Saisie de texte', (d) => {
-              d.text = text;
-              d.rect.h = autoHeight(text, d.style, d.rect.w);
+              setElementText(d, text);
               noteRevision(d, 'human', { author: authorName() });
             });
           }}
@@ -400,10 +419,20 @@ function TextInspector({ el, page }: { el: TextElement; page: PageModel }) {
         <Button size="xs" variant="ghost" icon={<PenLine className="size-3" />} onClick={() => useUiStore.getState().setEditingText(el.id)}>
           Modifier sur la page
         </Button>
-        {el.origin?.mixedStyles && (
+        {el.runs && el.runs.length > 1 && (
           <p className="text-[11.5px] leading-snug text-fg-subtle">
-            Le bloc d’origine mélangeait plusieurs styles (gras, italique…) : le style dominant est appliqué à tout le bloc.
+            Styles d’origine conservés ({el.runs.length} segments : couleurs, graisses, tailles). Un réglage de typographie ci-dessous s’applique à tout le bloc.
           </p>
+        )}
+        {el.text.includes('\n') && (
+          <Button
+            size="xs"
+            variant="ghost"
+            title="Remplace les retours à la ligne du PDF par des espaces : le texte se recompose à la largeur du bloc"
+            onClick={() => upd(el, 'Réunir les lignes', (d) => setElementText(d, d.text.replace(/\n+/g, ' ')), false)}
+          >
+            Réunir les lignes en paragraphe
+          </Button>
         )}
         {el.origin && el.origin.originalText !== el.text && (
           <div className="rounded-md border border-line bg-subtle">
@@ -414,7 +443,10 @@ function TextInspector({ el, page }: { el: TextElement; page: PageModel }) {
                 onClick={() =>
                   upd(el, 'Restaurer le texte d’origine', (d) => {
                     d.text = d.origin!.originalText;
-                    d.rect.h = autoHeight(d.text, d.style, d.rect.w);
+                    const runs = cloneRuns(d.origin!.originalRuns);
+                    if (runs) d.runs = runs;
+                    else delete d.runs;
+                    d.rect.h = autoHeight(d.text, d.style, d.rect.w, d.runs);
                     noteRevision(d, 'human', { author: authorName(), instruction: 'Texte d’origine rétabli' });
                   }, false)
                 }

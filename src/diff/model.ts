@@ -72,7 +72,7 @@ export function isHidden(rect: Rect, hiders: Rect[]): boolean {
 }
 
 export function elementLineFragments(el: TextElement, indexBase: number, measurer: Measurer = canvasMeasurer): TextFragment[] {
-  const layout = layoutText(el.text, el.style, el.rect.w, measurer);
+  const layout = layoutText(el.text, el.style, el.rect.w, measurer, el.runs);
   const glyphH = layout.ascent + layout.descent;
   return layout.lines
     .filter((l) => l.text.trim())
@@ -91,7 +91,7 @@ export function elementLineFragments(el: TextElement, indexBase: number, measure
 }
 
 export function elementWords(el: TextElement, origin: Token['origin'], measurer: Measurer = canvasMeasurer): Token[] {
-  const layout = layoutText(el.text, el.style, el.rect.w, measurer);
+  const layout = layoutText(el.text, el.style, el.rect.w, measurer, el.runs);
   const out: Token[] = [];
   const glyphH = layout.ascent + layout.descent;
   for (const line of layout.lines) {

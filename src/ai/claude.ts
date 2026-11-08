@@ -14,7 +14,7 @@ const SYSTEM = `Tu es un relecteur-correcteur professionnel qui raffine des docu
 On te donne un bloc de texte extrait d'une page et une consigne de révision.
 Règles :
 - Réponds UNIQUEMENT avec le texte révisé du bloc, sans guillemets, sans préambule ni commentaire.
-- Conserve la langue du texte d'origine et ses sauts de ligne significatifs.
+- Conserve la langue du texte d'origine et exactement ses sauts de ligne : chaque ligne correspond à une ligne du document (même nombre de lignes, sauf si la consigne demande de restructurer).
 - Ne fabrique aucun chiffre, nom ni fait absent du texte ; s'il contient un espace réservé du type [À COMPLÉTER], conserve-le.
 - Le bloc doit tenir à peu près dans la même place : n'allonge pas le texte sauf si la consigne le demande.`;
 
@@ -23,6 +23,7 @@ On te donne les blocs de texte d'une page, chacun avec un identifiant, et une co
 Règles :
 - Ne renvoie que les blocs que la consigne amène réellement à modifier ; ignore les autres.
 - Pour chaque bloc modifié, donne le texte complet révisé du bloc et une raison très courte (quelques mots, en français).
+- Conserve les sauts de ligne de chaque bloc : une ligne du bloc reste une ligne (\n).
 - Conserve la langue, le sens et la longueur approximative de chaque bloc : le texte doit tenir à la même place.
 - Ne fabrique aucun chiffre, nom ni fait ; conserve les espaces réservés du type [À COMPLÉTER].
 - Ne fusionne ni ne découpe les blocs ; n'invente pas d'identifiant.`;

@@ -12,6 +12,8 @@ export interface LineSample {
   text: string;
   /** Largeur mesurée dans le PDF, en points. */
   width: number;
+  /** Corps de la ligne (pt) ; à défaut, le corps commun passé au rapprochement. */
+  size?: number;
 }
 
 export interface Candidate {
@@ -54,7 +56,7 @@ export function matchByMetrics(samples: LineSample[], size: number, candidates: 
     let err = 0;
     let width = 0;
     for (const l of lines) {
-      const w = candidateWidth(c.hb, l.text, size);
+      const w = candidateWidth(c.hb, l.text, l.size ?? size);
       width += w;
       err += Math.abs(w - l.width);
     }

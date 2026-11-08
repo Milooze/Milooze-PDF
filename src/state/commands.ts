@@ -324,7 +324,7 @@ function buildTemplate(id: TemplateId, doc: DocumentModel, width: number, height
   const today = formatDate(Date.now());
   // Les hauteurs suivent la composition réelle : un titre long repousse le sous-titre.
   const fitted = (el: ReturnType<typeof createText>) => {
-    el.rect.h = autoHeight(el.text, el.style, el.rect.w);
+    el.rect.h = autoHeight(el.text, el.style, el.rect.w, el.runs);
     return el;
   };
   if (id === 'cover') {
@@ -386,7 +386,7 @@ function buildTemplate(id: TemplateId, doc: DocumentModel, width: number, height
       }),
     );
   }
-  for (const el of page.elements) if (el.type === 'text') el.rect.h = autoHeight(el.text, el.style, el.rect.w);
+  for (const el of page.elements) if (el.type === 'text') el.rect.h = autoHeight(el.text, el.style, el.rect.w, el.runs);
   return page;
 }
 

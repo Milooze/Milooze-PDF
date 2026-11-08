@@ -59,6 +59,24 @@ export interface TextStyle {
   align: TextAlign;
 }
 
+/**
+ * Segment de texte riche : `length` caractères (unités UTF-16) consécutifs du
+ * texte de l'élément, avec les seuls attributs qui diffèrent du style de base
+ * (couleur, graisse, italique, famille, corps relatif). La somme des longueurs
+ * est égale à la longueur du texte.
+ */
+export interface TextRun {
+  length: number;
+  color?: string;
+  fontWeight?: FontWeight;
+  italic?: boolean;
+  fontFamily?: FontFamilyId;
+  /** Corps relatif au corps de base (1,107 = 6,2 pt pour une base à 5,6 pt). */
+  fontScale?: number;
+  /** Approche propre au segment (pt) : largeur exacte de chaque ligne d'origine. */
+  letterSpacing?: number;
+}
+
 interface ElementBase {
   id: string;
   rect: Rect;
@@ -82,6 +100,8 @@ export interface TextRevision {
   /** Modèle Claude ayant proposé la version (source `ai`). */
   model?: string;
   instruction?: string;
+  /** Segments de style de cette version. */
+  runs?: TextRun[];
 }
 
 /**
@@ -94,6 +114,8 @@ export interface TextElement extends ElementBase {
   type: 'text';
   text: string;
   style: TextStyle;
+  /** Styles par segment (couleurs, gras, tailles du PDF d'origine) ; absent : style uniforme. */
+  runs?: TextRun[];
   /** Zone du texte d'origine ; aplat de repli quand l'effacement natif échoue. */
   mask: TextMask | null;
   /**
@@ -109,6 +131,8 @@ export interface TextElement extends ElementBase {
     /** Indices des fragments de texte pdf.js remplacés. */
     itemIndices: number[];
     originalText: string;
+    /** Segments de style d'origine (restauration à l'identique). */
+    originalRuns?: TextRun[];
     /** Le bloc d'origine mélangeait plusieurs polices ou graisses. */
     mixedStyles?: boolean;
   } | null;
