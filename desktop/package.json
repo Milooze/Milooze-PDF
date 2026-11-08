@@ -81,7 +81,12 @@
         }
       }
     },
-    "publish": null
+    "publish": null,
+    "electronLanguages": [
+      "fr",
+      "en-US"
+    ],
+    "compression": "maximum"
   },
   "repository": {
     "type": "git",
