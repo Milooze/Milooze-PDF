@@ -25,8 +25,14 @@ npm test           # tests unitaires (Vitest)
 | Tous | application web installable (PWA, hors ligne) | servir `dist/` en HTTPS |
 
 Le workflow `.github/workflows/milooze-apps.yml` exécute les tests puis construit
-l'APK Android et les installeurs Windows, macOS et Linux à chaque modification ;
-les fichiers sont téléchargeables dans l'onglet *Actions* du dépôt.
+l'APK Android et les installeurs Windows, macOS et Linux à chaque modification, et
+les publie sur la page *Releases* du dépôt avec des noms stables (liens directs,
+toujours vers la dernière version) :
+
+- Windows : `releases/latest/download/Milooze-PDF-Windows-portable.exe` (sans
+  installation) ou `Milooze-PDF-Windows-installateur.exe` ;
+- Android : `releases/latest/download/Milooze-PDF-Android.apk` ;
+- macOS : `Milooze-PDF-macOS.dmg` ; Linux : `Milooze-PDF-Linux.AppImage` / `.deb`.
 
 - **Bureau (Electron)** : l'application web est servie par un protocole `app://`
   privilégié (workers, WebAssembly et polices comme sur le web), sans serveur
