@@ -16,6 +16,9 @@ export interface OcrWord {
   /** Ligne de base (points, y vers le bas). */
   baseline: number;
   confidence: number;
+  /** Haut et bas de la ligne reconnue qui contient le mot (points), si connus. */
+  lineTop?: number;
+  lineBottom?: number;
 }
 
 const OCR_SCALE = 300 / 72;
@@ -78,7 +81,8 @@ export async function ocrCanvas(
         };
         for (const w of line.words) {
           const text = w.text.trim();
-          if (!text || w.confidence < 30) continue;
+          // Un mot douteux vaut mieux qu'un trou dans la ligne : seuil bas (le texte reste corrigeable).
+          if (!text || w.confidence < 20) continue;
           const { x0, y0, x1, y1 } = w.bbox;
           words.push({
             text,
@@ -88,6 +92,8 @@ export async function ocrCanvas(
             h: (y1 - y0) / k,
             baseline: Math.min(y1, Math.max(y0, baseAt((x0 + x1) / 2))) / k,
             confidence: w.confidence,
+            lineTop: line.bbox.y0 / k,
+            lineBottom: line.bbox.y1 / k,
           });
         }
       }

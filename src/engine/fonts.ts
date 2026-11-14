@@ -7,7 +7,7 @@
  * fréquentes des PDF générés (Arial/Helvetica, Times, Courier, Calibri,
  * Cambria) : un texte corrigé garde la même chasse que l'original.
  */
-import type { FontFamilyId, FontWeight, TextStyle } from '@/state/types';
+import type { BuiltinFontFamilyId, FontFamilyId, FontWeight, PdfFontFamilyId, TextStyle } from '@/state/types';
 import { createHbFont, getHbFont, type HbFont } from './typo/harfbuzz';
 
 import inter_400 from '@expo-google-fonts/inter/400Regular/Inter_400Regular.ttf?url';
@@ -89,7 +89,22 @@ export interface FontFamilyDef {
   /** Préfixe du nom PostScript incorporé dans le PDF. */
   psName: string;
   variants: FontVariant[];
+  /** Police incorporée d'un PDF source (famille dynamique), absent pour les familles livrées. */
+  embedded?: EmbeddedFontInfo;
 }
+
+export interface EmbeddedFontInfo {
+  /** Programme sfnt recomposé (voir `typo/sfnt.ts`). */
+  bytes: Uint8Array;
+  /** Famille livrée métriquement la plus proche : caractères absents du sous-ensemble. */
+  fallback: BuiltinFontFamilyId;
+  /** Caractères dont la correspondance vient du PDF lui-même. */
+  mapped: number;
+  /** Contours CFF ('OTTO') : FontFile3 /OpenType à l'export. */
+  cff: boolean;
+}
+
+export type EmbeddedFamily = FontFamilyDef & { embedded: EmbeddedFontInfo };
 
 const v = (weight: FontWeight, italic: boolean, url: string): FontVariant => ({ weight, italic, url });
 
@@ -197,8 +212,94 @@ export const FONT_FAMILIES: FontFamilyDef[] = [
 
 const FAMILY_BY_ID = new Map(FONT_FAMILIES.map((f) => [f.id, f]));
 
+/* ------------------------------------------------------------------ */
+/* Polices incorporées (familles dynamiques)                           */
+/* ------------------------------------------------------------------ */
+
+const embeddedFamilies = new Map<string, EmbeddedFamily>();
+/** Familles incorporées dont le navigateur a refusé la police (repli définitif). */
+const brokenEmbedded = new Set<string>();
+
+export function isPdfFamily(id: string): id is PdfFontFamilyId {
+  return id.startsWith('pdf:');
+}
+
+/** Décompose `pdf:<source>:<objet>:<repli>`. */
+export function parsePdfFamilyId(id: string): { sourceId: string; ref: string; fallback: BuiltinFontFamilyId } | null {
+  if (!isPdfFamily(id)) return null;
+  const parts = id.slice(4).split(':');
+  if (parts.length < 3) return null;
+  const fallbackRaw = parts.pop()!;
+  const ref = parts.pop()!;
+  const sourceId = parts.join(':');
+  const fallback = (FAMILY_BY_ID.has(fallbackRaw as FontFamilyId) ? fallbackRaw : 'inter') as BuiltinFontFamilyId;
+  if (!sourceId || !ref) return null;
+  return { sourceId, ref, fallback };
+}
+
+function cssNameFor(id: string): string {
+  return `MZ PDF ${id.slice(4).replace(/[^A-Za-z0-9_-]/g, '_')}`;
+}
+
+/** Famille connue par son seul identifiant (police pas encore chargée, ou source fermée). */
+function placeholderFamily(id: PdfFontFamilyId): FontFamilyDef {
+  const fallback = FAMILY_BY_ID.get(parsePdfFamilyId(id)?.fallback ?? 'inter') ?? FONT_FAMILIES[0];
+  return {
+    id,
+    label: 'Police du PDF',
+    css: cssNameFor(id),
+    category: fallback.category,
+    hint: 'Police incorporée dans le PDF d’origine',
+    psName: 'PdfFont',
+    variants: [v(400, false, '')],
+  };
+}
+
 export function getFamily(id: FontFamilyId): FontFamilyDef {
-  return FAMILY_BY_ID.get(id) ?? FONT_FAMILIES[0];
+  return FAMILY_BY_ID.get(id) ?? embeddedFamilies.get(id) ?? (isPdfFamily(id) ? placeholderFamily(id) : FONT_FAMILIES[0]);
+}
+
+/** Famille incorporée enregistrée (null tant que la police n'est pas chargée). */
+export function embeddedFamily(id: string): EmbeddedFamily | null {
+  return embeddedFamilies.get(id) ?? null;
+}
+
+/** La police incorporée est-elle utilisable à l'écran (chargée par le navigateur) ? */
+export function embeddedUsable(id: string): boolean {
+  return embeddedFamilies.has(id) && !brokenEmbedded.has(id);
+}
+
+/**
+ * Enregistre une police incorporée recomposée : famille dynamique, FontFace
+ * (aperçu et éditeur) et police HarfBuzz (mesure, export) à la demande.
+ */
+export function registerEmbeddedFamily(
+  id: PdfFontFamilyId,
+  font: { label: string; bytes: Uint8Array; weight: FontWeight; italic: boolean; mono: boolean; cff: boolean; mapped: number },
+): EmbeddedFamily {
+  const existing = embeddedFamilies.get(id);
+  if (existing) return existing;
+  const fallback = parsePdfFamilyId(id)?.fallback ?? 'inter';
+  const fallbackDef = FAMILY_BY_ID.get(fallback) ?? FONT_FAMILIES[0];
+  const def: EmbeddedFamily = {
+    id,
+    label: font.label,
+    css: cssNameFor(id),
+    category: font.mono ? 'mono' : fallbackDef.category,
+    hint: `Police incorporée dans le PDF (${font.label}) : glyphes d’origine, ${fallbackDef.label} pour les caractères absents`,
+    psName: (font.label.replace(/[^A-Za-z0-9]/g, '') || 'EmbeddedFont').slice(0, 40),
+    variants: [v(font.weight, font.italic, '')],
+    embedded: { bytes: font.bytes, fallback, mapped: font.mapped, cff: font.cff },
+  };
+  embeddedFamilies.set(id, def);
+  const key = variantKey(id, font.weight, font.italic);
+  if (typeof document !== 'undefined' && 'fonts' in document && typeof FontFace !== 'undefined' && !faceCache.has(key)) {
+    const buffer = font.bytes.buffer.slice(font.bytes.byteOffset, font.bytes.byteOffset + font.bytes.byteLength) as ArrayBuffer;
+    const face = new FontFace(def.css, buffer, { weight: String(font.weight), style: font.italic ? 'italic' : 'normal', display: 'block' });
+    faceCache.set(key, face);
+    document.fonts.add(face);
+  }
+  return def;
 }
 
 export function weightsFor(id: FontFamilyId): FontWeight[] {
@@ -225,8 +326,13 @@ export function nearestWeight(id: FontFamilyId, weight: number): FontWeight {
 
 export function cssFontStack(id: FontFamilyId): string {
   const fam = getFamily(id);
-  const fallback = fam.category === 'serif' ? 'serif' : fam.category === 'mono' ? 'monospace' : 'sans-serif';
-  return `"${fam.css}", ${fallback}`;
+  const generic = fam.category === 'serif' ? 'serif' : fam.category === 'mono' ? 'monospace' : 'sans-serif';
+  if (isPdfFamily(id)) {
+    // Caractères absents du sous-ensemble incorporé : police de repli.
+    const fallback = FAMILY_BY_ID.get(parsePdfFamilyId(id)?.fallback ?? 'inter') ?? FONT_FAMILIES[0];
+    return `"${fam.css}", "${fallback.css}", ${generic}`;
+  }
+  return `"${fam.css}", ${generic}`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -240,6 +346,8 @@ const loadedKeys = new Set<string>();
 const listeners = new Set<() => void>();
 
 export function variantKey(id: FontFamilyId, weight: number, italic: boolean): string {
+  // Une police incorporée n'a qu'une variante : clé stable avant et après son chargement.
+  if (isPdfFamily(id)) return id;
   const variant = resolveVariant(id, weight, italic);
   return `${id}:${variant.weight}:${variant.italic ? 'i' : 'n'}`;
 }
@@ -266,8 +374,25 @@ export function isFontLoaded(id: FontFamilyId, weight: number, italic: boolean):
   return loadedKeys.has(variantKey(id, weight, italic));
 }
 
+/** Charge (si besoin) la police incorporée d'une famille `pdf:` ; null si inexploitable. */
+export async function ensureEmbeddedFamily(id: FontFamilyId): Promise<EmbeddedFamily | null> {
+  if (!isPdfFamily(id)) return null;
+  const known = embeddedFamilies.get(id);
+  if (known) return known;
+  // Import différé : le module lit le PDF source (pdf-lib), inutile au reste du catalogue.
+  const { loadEmbeddedFamily } = await import('./pdfFonts');
+  return loadEmbeddedFamily(id);
+}
+
 /** Octets TrueType d'une variante. */
 export function getFontBytes(id: FontFamilyId, weight: number, italic: boolean): Promise<ArrayBuffer> {
+  if (isPdfFamily(id)) {
+    return ensureEmbeddedFamily(id).then((fam) => {
+      if (!fam) throw new Error('Police incorporée indisponible');
+      const b = fam.embedded.bytes;
+      return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
+    });
+  }
   const variant = resolveVariant(id, weight, italic);
   const cached = bytesCache.get(variant.url);
   if (cached) return cached;
@@ -299,8 +424,28 @@ export function ensureFontLoaded(id: FontFamilyId, weight: number, italic: boole
   const key = variantKey(id, weight, italic);
   const cached = loadCache.get(key);
   if (cached) return cached;
-  const face = faceCache.get(key);
-  const promise = Promise.all([face ? face.load() : Promise.resolve(), ensureHbFont(id, weight, italic)])
+  let promise: Promise<void>;
+  if (isPdfFamily(id)) {
+    // Police incorporée : extraction, puis FontFace avant HarfBuzz, pour ne
+    // jamais mesurer avec une police que l'écran ne peut pas afficher.
+    promise = ensureEmbeddedFamily(id).then(async (fam) => {
+      if (!fam || brokenEmbedded.has(id)) throw new Error('police incorporée inexploitable');
+      const face = faceCache.get(key);
+      if (face) {
+        try {
+          await face.load();
+        } catch (err) {
+          brokenEmbedded.add(id);
+          throw err;
+        }
+      }
+      await createHbFont(key, fam.embedded.bytes);
+    });
+  } else {
+    const face = faceCache.get(key);
+    promise = Promise.all([face ? face.load() : Promise.resolve(), ensureHbFont(id, weight, italic)]).then(() => undefined);
+  }
+  promise = promise
     .then(() => {
       loadedKeys.add(key);
       listeners.forEach((l) => l());
@@ -322,7 +467,7 @@ export function onFontLoaded(listener: () => void): () => void {
 /* Reconnaissance des polices d'un PDF                                 */
 /* ------------------------------------------------------------------ */
 
-const NAME_RULES: [RegExp, FontFamilyId][] = [
+const NAME_RULES: [RegExp, BuiltinFontFamilyId][] = [
   [/calibri|carlito/, 'carlito'],
   [/cambria|caladea/, 'caladea'],
   [/couriernew|courier|cousine|liberationmono|nimbusmono/, 'cousine'],
@@ -343,10 +488,10 @@ const NAME_RULES: [RegExp, FontFamilyId][] = [
 export function guessFontFromPdfName(
   rawName: string,
   hints: { bold?: boolean; italic?: boolean; serif?: boolean; mono?: boolean } = {},
-): { family: FontFamilyId; weight: FontWeight; italic: boolean; matchedByName: boolean } {
+): { family: BuiltinFontFamilyId; weight: FontWeight; italic: boolean; matchedByName: boolean } {
   const name = rawName.replace(/^[A-Z]{6}\+/, '');
   const lower = name.toLowerCase().replace(/[\s_]/g, '');
-  let family: FontFamilyId = hints.mono ? 'jetbrains-mono' : hints.serif ? 'source-serif' : 'inter';
+  let family: BuiltinFontFamilyId = hints.mono ? 'jetbrains-mono' : hints.serif ? 'source-serif' : 'inter';
   let matchedByName = false;
   for (const [re, fam] of NAME_RULES) {
     if (re.test(lower)) {

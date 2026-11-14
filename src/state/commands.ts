@@ -24,10 +24,10 @@ import type {
 } from './types';
 import { useUiStore } from './uiStore';
 
-const apply = (label: string, recipe: (d: Draft<DocumentModel>) => void, coalesce?: string) =>
+export const apply = (label: string, recipe: (d: Draft<DocumentModel>) => void, coalesce?: string) =>
   useDocStore.getState().apply(label, recipe, { coalesce });
 
-function findPage(d: Draft<DocumentModel>, pageId: string): Draft<PageModel> | undefined {
+export function findPage(d: Draft<DocumentModel>, pageId: string): Draft<PageModel> | undefined {
   return d.pages.find((p) => p.id === pageId);
 }
 

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { styledSegments } from '@/engine/richText';
+import { readClip, richFromHtml, writeClip } from '@/engine/clipboard';
+import { sliceRuns, spliceRich, styledSegments } from '@/engine/richText';
 import { deleteElements, updateElement } from '@/state/commands';
 import { useDocStore } from '@/state/documentStore';
 import { noteRevision } from '@/state/revisions';
 import { authorName } from '@/state/settingsStore';
-import { setElementText } from '@/state/textOps';
+import { setElementRich, setElementText } from '@/state/textOps';
 import type { TextElement } from '@/state/types';
 import { useUiStore } from '@/state/uiStore';
 import { preciseScale, scaledTextCss } from './ElementView';
@@ -46,6 +47,57 @@ function textPosition(host: HTMLElement, node: Node, offset: number): [Node, num
   walker.currentNode = host;
   while ((t = walker.nextNode() as Text | null)) if (!after || after === t || after.contains(t) || after.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING) return [t, 0];
   return [node, offset];
+}
+
+/** Indice (dans le texte du modèle) d'une position du DOM : textes et <br> comptés comme `innerText`. */
+function offsetOf(host: HTMLElement, node: Node, offset: number): number {
+  const range = document.createRange();
+  range.setStart(host, 0);
+  try {
+    range.setEnd(node, offset);
+  } catch {
+    return 0;
+  }
+  let n = 0;
+  const walk = (el: Node) => {
+    if (el.nodeType === Node.TEXT_NODE) n += (el as Text).data.length;
+    else if (el.nodeName === 'BR') n += 1;
+    else el.childNodes.forEach(walk);
+  };
+  walk(range.cloneContents());
+  return n;
+}
+
+/** Sélection courante en indices du texte du modèle ([début, fin]), null si elle est hors de l'éditeur. */
+function selectionOffsets(host: HTMLElement, length: number): [number, number] | null {
+  const sel = window.getSelection();
+  if (!sel || !sel.rangeCount) return null;
+  const r = sel.getRangeAt(0);
+  if (!host.contains(r.startContainer) || !host.contains(r.endContainer)) return null;
+  const a = Math.min(length, offsetOf(host, r.startContainer, r.startOffset));
+  const b = Math.min(length, offsetOf(host, r.endContainer, r.endOffset));
+  return [Math.min(a, b), Math.max(a, b)];
+}
+
+/** Position du DOM correspondant à un indice du texte. */
+function positionAt(host: HTMLElement, offset: number): [Node, number] {
+  let n = 0;
+  let last: Text | null = null;
+  const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  let node: Node | null;
+  while ((node = walker.nextNode())) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      const t = node as Text;
+      if (offset <= n + t.data.length) return [t, offset - n];
+      n += t.data.length;
+      last = t;
+    } else if (node.nodeName === 'BR') {
+      if (offset <= n) return [node.parentNode!, Array.prototype.indexOf.call(node.parentNode!.childNodes, node)];
+      n += 1;
+    }
+  }
+  if (last) return [last, last.data.length];
+  return [host, host.childNodes.length];
 }
 
 /**
@@ -91,13 +143,16 @@ interface Caret {
 
 /**
  * Édition en place d'un bloc de texte, à l'identique de l'original : chaque
- * segment garde sa couleur, sa graisse, son italique, sa police et son corps,
- * et chaque ligne reste une ligne.
+ * segment garde sa couleur, sa graisse, son italique, sa police (celle du PDF
+ * quand elle est réutilisée), son corps et son décalage (exposants), et
+ * chaque ligne reste une ligne.
  *
  * Le contenu affiché est figé à l'ouverture puis laissé au navigateur
  * (contenteditable) : un caractère saisi prend le style du segment où se
  * trouve le curseur ; le texte lu après chaque saisie met à jour le modèle,
  * dont les segments sont recalés de la même façon (voir `remapRuns`).
+ * Collage et coupure passent par le modèle (segments du presse-papiers
+ * conservés), puis l'éditeur est recomposé avec le curseur replacé.
  *
  * Fidélité : le texte est composé à un corps agrandi puis réduit (comme le
  * rendu final), sans quoi l'arrondi au pixel des jambages décalerait les
@@ -107,15 +162,24 @@ interface Caret {
 export function TextEditor({ el }: { el: TextElement }) {
   const ref = useRef<HTMLDivElement>(null);
   const lastText = useRef(el.text);
-  const [initial] = useState(() => styledSegments(el.text, el.style, el.runs));
+  const [dom, setDom] = useState(() => ({ version: 0, segs: styledSegments(el.text, el.style, el.runs) }));
   const zoom = useUiStore((s) => s.zoom);
+  /** Curseur à replacer après une recomposition de l'éditeur. */
+  const pendingCaret = useRef<number | null>(null);
+  const remounting = useRef(false);
 
   // La boîte de ligne vide (texte vide) prend le corps le plus petit utilisé :
   // il ne doit jamais agrandir une ligne par rapport au rendu final.
-  const minSize = Math.min(el.style.fontSize, ...initial.map((s) => s.style.fontSize));
+  const [minSize] = useState(() => Math.min(el.style.fontSize, ...dom.segs.map((s) => s.style.fontSize)));
   const [k] = useState(() => preciseScale(minSize));
   const customCaret = k > 1;
   const [caret, setCaret] = useState<Caret | null>(null);
+
+  /** Élément tel qu'il est dans le document (le modèle suit chaque saisie). */
+  const latest = useCallback((): TextElement => {
+    const found = useDocStore.getState().history?.present.pages.flatMap((p) => p.elements).find((e) => e.id === el.id);
+    return found && found.type === 'text' ? found : el;
+  }, [el]);
 
   const updateCaret = useCallback(() => {
     const div = ref.current;
@@ -155,6 +219,20 @@ export function TextEditor({ el }: { el: TextElement }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [el.id]);
 
+  // Éditeur recomposé (collage, coupure) : focus et curseur replacés.
+  useLayoutEffect(() => {
+    if (pendingCaret.current === null) return;
+    const div = ref.current;
+    const at = pendingCaret.current;
+    pendingCaret.current = null;
+    if (!div) return;
+    div.focus({ preventScroll: true });
+    const [node, offset] = positionAt(div, at);
+    window.getSelection()?.collapse(node, offset);
+    remounting.current = false;
+    updateCaret();
+  }, [dom.version, updateCaret]);
+
   useEffect(() => {
     if (!customCaret) return;
     document.addEventListener('selectionchange', updateCaret);
@@ -186,16 +264,51 @@ export function TextEditor({ el }: { el: TextElement }) {
     );
   };
 
+  /** Remplace [start, end) par un contenu riche : modèle mis à jour, éditeur recomposé, curseur après l'insertion. */
+  const replaceRange = (start: number, end: number, insert: { text: string; runs?: TextElement['runs']; base?: TextElement['style'] }, label: string) => {
+    const cur = latest();
+    const next = spliceRich(cur.text, cur.runs, cur.style, start, end, insert);
+    if (next.text === cur.text && JSON.stringify(next.runs ?? null) === JSON.stringify(cur.runs ?? null)) return;
+    lastText.current = next.text;
+    updateElement<TextElement>(
+      el.id,
+      (d) => {
+        setElementRich(d, next.text, next.runs);
+        noteRevision(d, 'human', { author: authorName() });
+      },
+      label,
+    );
+    const after = latest();
+    remounting.current = true;
+    pendingCaret.current = start + insert.text.length;
+    setDom((d) => ({ version: d.version + 1, segs: styledSegments(after.text, after.style, after.runs) }));
+  };
+
   const finish = () => {
-    const current = useDocStore.getState().history?.present.pages.flatMap((p) => p.elements).find((e) => e.id === el.id);
+    const current = latest();
     useUiStore.getState().setEditingText(null);
     useDocStore.getState().seal();
-    if (current && current.type === 'text' && !current.text.trim() && !current.origin) deleteElements([el.id]);
+    if (current && !current.text.trim() && !current.origin) deleteElements([el.id]);
+  };
+
+  /** Sélection copiée avec ses segments de style (et rien si elle est vide). */
+  const copySelection = (e: React.ClipboardEvent<HTMLDivElement>): [number, number] | null => {
+    const div = ref.current;
+    if (!div) return null;
+    commit();
+    const cur = latest();
+    const range = selectionOffsets(div, cur.text.length);
+    if (!range || range[0] === range[1]) return null;
+    e.preventDefault();
+    const [a, b] = range;
+    writeClip(e.clipboardData, { kind: 'text', text: cur.text.slice(a, b), base: cur.style, runs: sliceRuns(cur.text, cur.runs, a, b) });
+    return range;
   };
 
   return (
     <>
       <div
+        key={dom.version}
         ref={ref}
         data-page-ignore
         contentEditable="plaintext-only"
@@ -210,15 +323,39 @@ export function TextEditor({ el }: { el: TextElement }) {
           updateCaret();
         }}
         onBlur={() => {
+          // Recomposition en cours (collage) : l'ancien nœud perd le focus, l'édition continue.
+          if (remounting.current) return;
           setCaret(null);
           commit();
           finish();
         }}
+        onCopy={copySelection}
+        onCut={(e) => {
+          const range = copySelection(e);
+          if (range) replaceRange(range[0], range[1], { text: '' }, 'Couper');
+        }}
         onPaste={(e) => {
-          // Collage en texte brut (même hors « plaintext-only »).
           e.preventDefault();
-          const text = e.clipboardData.getData('text/plain');
-          document.execCommand('insertText', false, text);
+          const div = ref.current;
+          if (!div) return;
+          commit();
+          const cur = latest();
+          const [a, b] = selectionOffsets(div, cur.text.length) ?? [cur.text.length, cur.text.length];
+          const { clip, text, html } = readClip(e.clipboardData);
+          let insert: { text: string; runs?: TextElement['runs']; base?: TextElement['style'] };
+          if (clip?.kind === 'text') insert = { text: clip.text, runs: clip.runs, base: clip.base };
+          else if (clip?.kind === 'elements') {
+            // Éléments copiés hors édition : leurs textes, à la suite.
+            const first = clip.elements.find((x) => x.type === 'text');
+            const texts = clip.elements.filter((x) => x.type === 'text');
+            insert = texts.length === 1 && first?.type === 'text' ? { text: first.text, runs: first.runs, base: first.style } : { text: texts.map((x) => (x.type === 'text' ? x.text : '')).join('\n') };
+          } else if (html) {
+            // HTML d'une autre application : gras, italique, couleur et corps conservés.
+            const rich = richFromHtml(html, cur.style);
+            insert = rich ? { ...rich, base: cur.style } : { text };
+          } else insert = { text };
+          if (!insert.text) return;
+          replaceRange(a, b, insert, 'Coller');
         }}
         onKeyDown={(e) => {
           e.stopPropagation();
@@ -250,9 +387,17 @@ export function TextEditor({ el }: { el: TextElement }) {
           cursor: 'text',
         }}
       >
-        {initial.map((seg, i) =>
+        {dom.segs.map((seg, i) =>
           seg.text ? (
-            <span key={i} style={{ ...scaledTextCss(seg.style, k), lineHeight: el.style.lineHeight }}>
+            <span
+              key={i}
+              style={{
+                ...scaledTextCss(seg.style, k),
+                lineHeight: el.style.lineHeight,
+                // Exposant / indice : ligne de base décalée, comme à l'aperçu et à l'export.
+                verticalAlign: seg.attrs.rise ? `${seg.attrs.rise * el.style.fontSize * k}px` : undefined,
+              }}
+            >
               {seg.text}
             </span>
           ) : null,

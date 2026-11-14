@@ -38,7 +38,7 @@ import { brandingLayout, stampLayout, tokenContext } from '@/engine/branding';
 import { eraseInContent, emptyReport, type EraseReport } from '@/engine/content/eraser';
 import { erasePage, readPageContent } from '@/engine/content/pageContent';
 import { isNativeEdit, nativeEraseSucceeded, redactTargets, redactionNeedsRaster, textEraseTargets } from '@/engine/eraseTargets';
-import { ensureHbFont, getFamily, hbFontFor, resolveVariant, variantKey } from '@/engine/fonts';
+import { ensureHbFont, getFamily, hbFontFor, isPdfFamily, nearestWeight, parsePdfFamilyId, resolveVariant, variantKey } from '@/engine/fonts';
 import {
   applyMatrix,
   cropBoxInUserSpace,
@@ -51,6 +51,7 @@ import {
 } from '@/engine/geometry';
 import { inkPaths } from '@/engine/ink';
 import { getPdfBytes } from '@/engine/pdfjs';
+import { runStyles } from '@/engine/richText';
 import { renderPage } from '@/engine/render';
 import { extractPageText } from '@/engine/text';
 import { canvasMeasurer, layoutText } from '@/engine/textLayout';
@@ -118,6 +119,11 @@ const WEIGHT_NAMES: Record<number, string> = { 400: 'Regular', 500: 'Medium', 60
 
 /** Description d'une variante de police pour l'écrivain (police HarfBuzz chargée). */
 export function fontSpecFor(style: FontStyle): FontSpec {
+  if (isPdfFamily(style.fontFamily) && !hbFontFor(style)) {
+    // Police incorporée indisponible (source fermée, police refusée) : famille de repli.
+    const fallback = parsePdfFamilyId(style.fontFamily)?.fallback ?? 'inter';
+    return fontSpecFor({ fontFamily: fallback, fontWeight: nearestWeight(fallback, style.fontWeight), italic: style.italic });
+  }
   const fam = getFamily(style.fontFamily);
   const variant = resolveVariant(style.fontFamily, style.fontWeight, style.italic);
   const hb = hbFontFor(style);
@@ -231,7 +237,7 @@ function drawElement(ctx: DrawCtx, el: PageElement, images: Map<string, PDFImage
         if (!line.text) continue;
         if (line.spans) {
           // Même découpage, mêmes abscisses et même ligne de base qu'à l'écran.
-          for (const sp of line.spans) if (sp.text.trim()) drawLine(ctx, sp.text, r.x + line.x + sp.x, r.y + line.baseline, sp.style);
+          for (const sp of line.spans) if (sp.text.trim()) drawLine(ctx, sp.text, r.x + line.x + sp.x, r.y + line.baseline - (sp.rise ?? 0), sp.style);
         } else drawLine(ctx, line.text, r.x + line.x, r.y + line.baseline, el.style);
       }
       return;
@@ -515,13 +521,26 @@ export async function composePdf(model: DocumentModel, sources: Record<string, S
   const brandingStyles = model.pages.map(() => null as ReturnType<typeof brandingLayout> | null);
   // Toutes les polices doivent être chargées avant la composition des lignes.
   const preload = new Map<string, FontStyle>();
-  for (const pm of model.pages) for (const el of pm.elements) if (el.type === 'text') preload.set(variantKey(el.style.fontFamily, el.style.fontWeight, el.style.italic), el.style);
+  const need = (st: FontStyle) => {
+    preload.set(variantKey(st.fontFamily, st.fontWeight, st.italic), st);
+    // Police incorporée : sa famille de repli aussi (caractères absents, police indisponible).
+    const fallback = parsePdfFamilyId(st.fontFamily)?.fallback;
+    if (fallback) preload.set(variantKey(fallback, st.fontWeight, st.italic), { fontFamily: fallback, fontWeight: nearestWeight(fallback, st.fontWeight), italic: st.italic });
+  };
+  for (const pm of model.pages) for (const el of pm.elements) if (el.type === 'text') for (const st of runStyles(el.style, el.runs)) need(st);
   preload.set(variantKey('inter', 700, false), { fontFamily: 'inter', fontWeight: 700, italic: false });
   preload.set(variantKey('inter', 500, false), { fontFamily: 'inter', fontWeight: 500, italic: false });
   preload.set(variantKey('inter', 400, false), ocrStyle);
   preload.set(variantKey(model.branding.fontFamily, 400, false), { fontFamily: model.branding.fontFamily, fontWeight: 400, italic: false });
   preload.set(variantKey(model.branding.fontFamily, 700, false), { fontFamily: model.branding.fontFamily, fontWeight: 700, italic: false });
-  await Promise.all([...preload.values()].map((st) => ensureHbFont(st.fontFamily, st.fontWeight, st.italic)));
+  await Promise.all(
+    [...preload.values()].map((st) =>
+      ensureHbFont(st.fontFamily, st.fontWeight, st.italic).catch((err) => {
+        // Une police incorporée inexploitable n'empêche pas l'export : repli.
+        if (!isPdfFamily(st.fontFamily)) throw err;
+      }),
+    ),
+  );
   model.pages.forEach((pm, i) => {
     for (const el of pageDrawables[i]) collectElement(out, el, styles, texts, imagePromises);
     if (settings.applyBranding || settings.applyWatermark) {

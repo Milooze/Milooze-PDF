@@ -24,6 +24,8 @@ import { Label, NumberField, Segmented, TextArea } from '@/components/ui/Field';
 import { EmptyHint, Row, Section } from '@/components/ui/Section';
 import { detectContentBounds, getPageCanvas } from '@/engine/canvasRegistry';
 import { finalSize, hasCrop } from '@/engine/geometry';
+import { ocrKey, recognizePageText, useOcrText } from '@/engine/ocrText';
+import { THIN_TEXT_LAYER, usePageText } from '@/hooks/usePageText';
 import { cn } from '@/lib/cn';
 import { formatPageSize } from '@/lib/format';
 import { addElement, elementName, insertBlankPage, rotatePages, setPageCrop, setPageStatus } from '@/state/commands';
@@ -119,6 +121,41 @@ function describe(el: PageElement): string {
     default:
       return elementName(el);
   }
+}
+
+/**
+ * Page scannée (sans couche texte) : reconnaissance du texte à la demande,
+ * pour rendre ses blocs modifiables comme ceux d'un PDF natif.
+ */
+function OcrButton({ page }: { page: PageModel }) {
+  const text = usePageText(page.source);
+  const key = page.source ? ocrKey(page.source.sourceId, page.source.index) : '';
+  const running = useOcrText((s) => !!s.running[key]);
+  const done = useOcrText((s) => !!s.pages[key]);
+  const lang = useSettings((s) => s.exportSettings.ocrLanguage);
+  if (!page.source || !text || text.charCount >= THIN_TEXT_LAYER) return null;
+  if (done) {
+    return (
+      <p className="text-[11px] text-fg-subtle">
+        Texte reconnu par OCR : {text.blocks.length} bloc{text.blocks.length > 1 ? 's' : ''} modifiable{text.blocks.length > 1 ? 's' : ''} (outil Texte).
+      </p>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-1">
+      <Button
+        size="sm"
+        variant="primary"
+        className="w-full"
+        icon={<Type className="size-3.5" />}
+        disabled={running}
+        onClick={() => void recognizePageText(page.source!.sourceId, page.source!.index, lang).catch(() => undefined)}
+      >
+        {running ? 'Reconnaissance en cours…' : 'Reconnaître le texte (OCR)'}
+      </Button>
+      <p className="text-[11px] text-fg-subtle">Page sans couche texte (scan, image) : l’OCR en fait des blocs modifiables.</p>
+    </div>
+  );
 }
 
 function CropSection({ page }: { page: PageModel }) {
@@ -273,6 +310,7 @@ export function PageInspector() {
       <ReviewRequest page={page} />
 
       <Section title="Page">
+        <OcrButton page={page} />
         <div className="grid grid-cols-2 gap-1.5">
           <Button size="sm" variant="subtle" icon={<Copy className="size-3.5" />} onClick={() => duplicatePagesWithFeedback([page.id])}>
             Dupliquer

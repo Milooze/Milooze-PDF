@@ -30,7 +30,8 @@ export interface Margins {
   left: number;
 }
 
-export type FontFamilyId =
+/** Familles livrées avec l'application (fichiers TrueType embarqués). */
+export type BuiltinFontFamilyId =
   | 'inter'
   | 'arimo'
   | 'carlito'
@@ -42,6 +43,12 @@ export type FontFamilyId =
   | 'source-serif'
   | 'cousine'
   | 'jetbrains-mono';
+/**
+ * Police incorporée dans un PDF source, réutilisée telle quelle :
+ * `pdf:<source>:<numéro-génération de l'objet>:<famille de repli>`.
+ */
+export type PdfFontFamilyId = `pdf:${string}`;
+export type FontFamilyId = BuiltinFontFamilyId | PdfFontFamilyId;
 export type FontWeight = 400 | 500 | 600 | 700;
 export type TextAlign = 'left' | 'center' | 'right';
 
@@ -75,6 +82,8 @@ export interface TextRun {
   fontScale?: number;
   /** Approche propre au segment (pt) : largeur exacte de chaque ligne d'origine. */
   letterSpacing?: number;
+  /** Décalage de la ligne de base (exposant > 0, indice < 0), en multiple du corps de base. */
+  rise?: number;
 }
 
 interface ElementBase {

@@ -9,6 +9,8 @@ import { PDFArray, PDFDict, PDFName, PDFNumber, PDFRef, PDFStream, type PDFConte
 
 export interface FontMetrics {
   name: string;
+  /** Référence de l'objet police (« 12 0 R »), '' si le dictionnaire est direct. */
+  ref: string;
   /** Faux si l'encodage ou les largeurs ne peuvent pas être déterminés. */
   supported: boolean;
   bytesPerCode: 1 | 2;
@@ -119,6 +121,7 @@ function loadStandard(name: string): StandardFont {
 
 const UNSUPPORTED = (name: string): FontMetrics => ({
   name,
+  ref: '',
   supported: false,
   bytesPerCode: 1,
   width: () => Number.NaN,
@@ -172,6 +175,7 @@ export function fontMetrics(ctx: PDFContext, font: PDFDict): FontMetrics {
     const { ascent, descent } = descriptorMetrics(ctx, cid);
     return {
       name: baseFont,
+      ref: '',
       supported: true,
       bytesPerCode: 2,
       width: (code) => (widths.get(code) ?? dw) / 1000,
@@ -191,6 +195,7 @@ export function fontMetrics(ctx: PDFContext, font: PDFDict): FontMetrics {
     if (!(widthsArr instanceof PDFArray)) return UNSUPPORTED(baseFont);
     return {
       name: baseFont,
+      ref: '',
       supported: true,
       bytesPerCode: 1,
       width: (code) => {
@@ -206,6 +211,7 @@ export function fontMetrics(ctx: PDFContext, font: PDFDict): FontMetrics {
   if (widthsArr instanceof PDFArray) {
     return {
       name: baseFont,
+      ref: '',
       supported: true,
       bytesPerCode: 1,
       width: (code) => {
@@ -240,6 +246,7 @@ export function fontMetrics(ctx: PDFContext, font: PDFDict): FontMetrics {
   } else names = baseEncoding(undefined, standard === 'Symbol' || standard === 'ZapfDingbats' ? standard : 'Standard');
   return {
     name: baseFont,
+    ref: '',
     supported: true,
     bytesPerCode: 1,
     width: (code) => {

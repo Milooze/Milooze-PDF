@@ -13,7 +13,7 @@ import type { TextRun, TextStyle } from '@/state/types';
 /** Attributs d'un segment (sans sa longueur). */
 export type RunAttrs = Omit<TextRun, 'length'>;
 
-const ATTR_KEYS = ['color', 'fontWeight', 'italic', 'fontFamily', 'fontScale', 'letterSpacing'] as const;
+export const ATTR_KEYS = ['color', 'fontWeight', 'italic', 'fontFamily', 'fontScale', 'letterSpacing', 'rise'] as const;
 
 export interface StyledSegment {
   start: number;
@@ -87,7 +87,7 @@ export function normalizeRuns(runs: TextRun[] | undefined | null): TextRun[] | u
 }
 
 /** Attributs de chaque caractère (index → attributs). */
-function perChar(text: string, runs: TextRun[]): RunAttrs[] {
+export function perChar(text: string, runs: TextRun[]): RunAttrs[] {
   const out: RunAttrs[] = new Array(text.length);
   let at = 0;
   for (const r of runs) {
@@ -99,7 +99,8 @@ function perChar(text: string, runs: TextRun[]): RunAttrs[] {
   return out;
 }
 
-function fromPerChar(chars: RunAttrs[]): TextRun[] {
+/** Segments depuis les attributs de chaque caractère (contigus identiques fusionnés). */
+export function fromPerChar(chars: RunAttrs[]): TextRun[] {
   const runs: TextRun[] = [];
   for (const a of chars) {
     const last = runs[runs.length - 1];
@@ -109,10 +110,16 @@ function fromPerChar(chars: RunAttrs[]): TextRun[] {
   return runs;
 }
 
+const isBlank = (ch: string) => /\s/.test(ch);
+
 /**
  * Reporte les segments de `oldText` sur `newText` : caractères conservés à
  * l'identique, insertions au style du caractère précédent (ou suivant en
  * début de texte), suppressions retirées.
+ *
+ * Un blanc peut porter une approche qui lui est propre (largeur exacte d'un
+ * espace du PDF) : une insertion qui le suit hérite du dernier caractère
+ * visible, pas de cette approche.
  */
 export function remapRuns(oldText: string, newText: string, runs: TextRun[] | undefined | null): TextRun[] | undefined {
   if (!runs?.length) return undefined;
@@ -121,6 +128,13 @@ export function remapRuns(oldText: string, newText: string, runs: TextRun[] | un
   const next: RunAttrs[] = [];
   let oi = 0;
   const pendingInsert: number[] = [];
+  /** Style hérité par une insertion après `next[k]`. */
+  const inherited = (): RunAttrs | undefined => {
+    for (let k = next.length - 1; k >= 0; k--) {
+      if (!isBlank(newText[k])) return next[k];
+    }
+    return next.length ? next[next.length - 1] : undefined;
+  };
   for (const part of diffChars(oldText, newText)) {
     const n = part.value.length;
     if (part.removed) {
@@ -128,8 +142,8 @@ export function remapRuns(oldText: string, newText: string, runs: TextRun[] | un
       continue;
     }
     if (part.added) {
-      // Style du caractère conservé qui précède ; à défaut, du suivant.
-      const prev = next.length ? next[next.length - 1] : undefined;
+      // Style du caractère visible conservé qui précède ; à défaut, du suivant.
+      const prev = inherited();
       for (let i = 0; i < n; i++) {
         if (prev) next.push(prev);
         else {
@@ -142,7 +156,8 @@ export function remapRuns(oldText: string, newText: string, runs: TextRun[] | un
     for (let i = 0; i < n; i++) next.push(old[oi++] ?? {});
   }
   if (pendingInsert.length) {
-    const firstKept = next.find((_, i) => !pendingInsert.includes(i)) ?? old[0] ?? {};
+    const pending = new Set(pendingInsert);
+    const firstKept = next.find((_, i) => !pending.has(i) && !isBlank(newText[i])) ?? next.find((_, i) => !pending.has(i)) ?? old[0] ?? {};
     for (const i of pendingInsert) next[i] = firstKept;
   }
   return normalizeRuns(fromPerChar(next));
@@ -174,4 +189,70 @@ export function runStyles(base: TextStyle, runs?: TextRun[] | null): TextStyle[]
 /** Copie simple (sortie d'un brouillon Immer, révisions). */
 export function cloneRuns(runs: TextRun[] | undefined | null): TextRun[] | undefined {
   return runs?.length ? runs.map((r) => ({ ...r })) : undefined;
+}
+
+/**
+ * Segments d'une partie [start, end) du texte, en attributs relatifs au même
+ * style de base (copie d'une sélection).
+ */
+export function sliceRuns(text: string, runs: TextRun[] | undefined | null, start: number, end: number): TextRun[] | undefined {
+  if (!runs?.length) return undefined;
+  const chars = perChar(text, runs).slice(Math.max(0, start), Math.min(text.length, end));
+  return normalizeRuns(fromPerChar(chars));
+}
+
+/** Attributs relatifs à `base` d'un style absolu (couleur, graisse, italique, famille, corps, approche). */
+export function attrsFromStyle(base: TextStyle, style: TextStyle, extra: Pick<RunAttrs, 'rise'> = {}): RunAttrs {
+  const out: RunAttrs = {};
+  if (style.color !== base.color) out.color = style.color;
+  if (style.fontWeight !== base.fontWeight) out.fontWeight = style.fontWeight;
+  if (style.italic !== base.italic) out.italic = style.italic;
+  if (style.fontFamily !== base.fontFamily) out.fontFamily = style.fontFamily;
+  const scale = Math.round((style.fontSize / base.fontSize) * 1000) / 1000;
+  if (Math.abs(scale - 1) >= 0.005) out.fontScale = scale;
+  if (Math.abs(style.letterSpacing - base.letterSpacing) >= 0.0005) out.letterSpacing = style.letterSpacing;
+  if (extra.rise) out.rise = extra.rise;
+  return out;
+}
+
+/**
+ * Insère `insert` (texte et segments relatifs à `insertBase`) dans `text` à la
+ * place de [start, end) : les caractères conservés gardent leur style, les
+ * caractères insérés sont ré-exprimés par rapport au style de base de la
+ * destination (sans segments : style du caractère visible qui précède).
+ */
+export function spliceRich(
+  text: string,
+  runs: TextRun[] | undefined | null,
+  base: TextStyle,
+  start: number,
+  end: number,
+  insert: { text: string; runs?: TextRun[] | null; base?: TextStyle },
+): { text: string; runs: TextRun[] | undefined } {
+  const a = Math.max(0, Math.min(start, end));
+  const b = Math.min(text.length, Math.max(start, end));
+  const old = runs?.length ? perChar(text, runs) : new Array<RunAttrs>(text.length).fill({});
+  const before = old.slice(0, a);
+  const after = old.slice(b);
+  let inserted: RunAttrs[];
+  if (insert.runs?.length && insert.base) {
+    const src = insert.base;
+    inserted = perChar(insert.text, insert.runs).map((attrs) => {
+      const abs = resolveRunStyle(src, attrs);
+      return attrsFromStyle(base, abs, { rise: attrs.rise });
+    });
+  } else {
+    // Style hérité du dernier caractère visible avant l'insertion, sinon du premier après.
+    let inherit: RunAttrs | undefined;
+    for (let k = before.length - 1; k >= 0; k--) {
+      if (!/\s/.test(text[k])) {
+        inherit = before[k];
+        break;
+      }
+    }
+    if (!inherit) inherit = before[before.length - 1] ?? after.find((_, i) => !/\s/.test(text[b + i])) ?? after[0] ?? {};
+    inserted = new Array<RunAttrs>(insert.text.length).fill(inherit);
+  }
+  const next = [...before, ...inserted, ...after];
+  return { text: text.slice(0, a) + insert.text + text.slice(b), runs: normalizeRuns(fromPerChar(next)) };
 }

@@ -22,6 +22,8 @@ export interface LaidOutSpan {
   /** Décalage depuis le début de la ligne. */
   x: number;
   width: number;
+  /** Décalage de la ligne de base du morceau (pt, exposant > 0) par rapport à celle de la ligne. */
+  rise?: number;
 }
 
 export interface LaidOutLine {
@@ -327,16 +329,18 @@ function layoutRich(text: string, base: TextStyle, boxWidth: number, measurer: M
       if (hi <= lo) continue;
       const t = text.slice(lo, hi);
       const w = measureLine(t, s.style, measurer);
-      spans.push({ text: t, style: s.style, x, width: w });
+      const rise = s.attrs.rise ? s.attrs.rise * base.fontSize : 0;
+      spans.push({ text: t, style: s.style, x, width: w, ...(rise ? { rise } : {}) });
       x += w;
     }
-    const styles = spans.length ? spans.map((sp) => sp.style) : [segAt(Math.max(0, a - 1)).style];
+    const parts = spans.length ? spans.map((sp) => ({ style: sp.style, rise: sp.rise ?? 0 })) : [{ style: segAt(Math.max(0, a - 1)).style, rise: 0 }];
     let up = 0;
     let down = 0;
-    for (const st of styles) {
-      const e = extents(st);
-      up = Math.max(up, e.up);
-      down = Math.max(down, e.down);
+    for (const p of parts) {
+      // Un exposant monte sa boîte, un indice la descend : la ligne les englobe.
+      const e = extents(p.style);
+      up = Math.max(up, e.up + p.rise);
+      down = Math.max(down, e.down - p.rise);
     }
     const height = up + down;
     const width = x;

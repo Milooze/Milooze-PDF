@@ -79,3 +79,37 @@ export function matchByMetrics(samples: LineSample[], size: number, candidates: 
   }
   return { family: best.c.family, weight: best.c.weight, italic: best.c.italic, error: best.error, letterSpacing };
 }
+
+/**
+ * Famille livrée dont les avances de glyphes sont les plus proches de celles
+ * d'une police incorporée (comparaison des caractères communs) : repli pour
+ * les caractères absents de son sous-ensemble.
+ */
+export function closestByGlyphAdvances(target: HbFont, candidates: Candidate[]): Candidate | null {
+  if (!candidates.length) return null;
+  const unicodes = target.face.collectUnicodes();
+  const sample: number[] = [];
+  for (const cp of unicodes) if (cp > 32 && cp < 0x2000 && target.font.glyph(cp)) sample.push(cp);
+  if (sample.length < 3) return null;
+  let best: Candidate | null = null;
+  let bestErr = Infinity;
+  for (const c of candidates) {
+    let err = 0;
+    let n = 0;
+    for (const cp of sample) {
+      const g = c.hb.font.glyph(cp);
+      if (!g) continue;
+      const a = target.font.glyphHAdvance(target.font.glyph(cp)!) / target.upem;
+      const b = c.hb.font.glyphHAdvance(g) / c.hb.upem;
+      err += Math.abs(a - b);
+      n++;
+    }
+    if (n < 3) continue;
+    const mean = err / n + (sample.length - n) * 0.02;
+    if (mean < bestErr) {
+      bestErr = mean;
+      best = c;
+    }
+  }
+  return best;
+}

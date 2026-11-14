@@ -94,6 +94,12 @@ export interface TextProbe {
   mode: number;
   /** Nom de la police (BaseFont, préfixe de sous-ensemble compris), '' si inconnue. */
   font: string;
+  /** Référence de l'objet police (« 12 0 R »), '' si inconnue : réutilisation de la police incorporée. */
+  fontRef: string;
+  /** Approche Tc apparente (pt, échelle horizontale et CTM comprises). */
+  tc: number;
+  /** Espacement des mots Tw apparent (pt), 0 si la police n'y est pas sensible (CID). */
+  tw: number;
 }
 
 interface GState {
@@ -234,7 +240,7 @@ export function eraseInContent(content: Uint8Array, ec: EraseContext): EraseOutp
     const key = raw ?? dictObj;
     let m = fontCache.get(key);
     if (!m) {
-      m = fontMetrics(ctx, dictObj);
+      m = { ...fontMetrics(ctx, dictObj), ref: raw instanceof PDFRef ? raw.toString() : '' };
       fontCache.set(key, m);
     }
     return m;
@@ -255,9 +261,25 @@ export function eraseInContent(content: Uint8Array, ec: EraseContext): EraseOutp
     const [ox, oy] = apply(textM, 0, 0);
     const size = Math.abs(gs.tfs) * Math.hypot(gs.ctm[2], gs.ctm[3]) || 1;
     const sizeApparent = Math.hypot(textM[2], textM[3]) || size;
+    // Échelle apparente d'une unité de texte (pour Tc / Tw).
+    const unit = (Math.hypot(textM[0], textM[1]) || sizeApparent) / (Math.abs(gs.tfs * gs.th) || 1);
+    const emit = (x1: number, y1: number) =>
+      probe?.({
+        x0: ox,
+        y0: oy,
+        x1,
+        y1,
+        size: sizeApparent,
+        color: gs.fill,
+        mode: gs.tr,
+        font: gs.font?.name ?? '',
+        fontRef: gs.font?.ref ?? '',
+        tc: gs.tc * gs.th * unit,
+        tw: gs.font && gs.font.bytesPerCode === 1 ? gs.tw * gs.th * unit : 0,
+      });
     if (!font || !font.supported || gs.tfs === 0 || gs.th === 0 || !posKnown) {
       for (const t of lineNearTargets(posKnown ? ox : Number.NaN, oy, size)) report.unsupported.add(t.id);
-      if (probe && posKnown) probe({ x0: ox, y0: oy, x1: Number.NaN, y1: Number.NaN, size: sizeApparent, color: gs.fill, mode: gs.tr, font: gs.font?.name ?? '' });
+      if (posKnown) emit(Number.NaN, Number.NaN);
       posKnown = false;
       return null;
     }
@@ -296,7 +318,7 @@ export function eraseInContent(content: Uint8Array, ec: EraseContext): EraseOutp
         const w0 = font.width(code);
         if (!Number.isFinite(w0)) {
           for (const t of lineNearTargets(Number.NaN, oy, size)) report.unsupported.add(t.id);
-          if (probe) probe({ x0: ox, y0: oy, x1: Number.NaN, y1: Number.NaN, size: sizeApparent, color: gs.fill, mode: gs.tr, font: gs.font?.name ?? '' });
+          emit(Number.NaN, Number.NaN);
           posKnown = false;
           return null;
         }
@@ -317,7 +339,7 @@ export function eraseInContent(content: Uint8Array, ec: EraseContext): EraseOutp
     }
     if (probe) {
       const [ex, ey] = apply(mul([gs.tfs * gs.th, 0, 0, gs.tfs, 0, gs.rise], mul(tm, gs.ctm)), 0, 0);
-      probe({ x0: ox, y0: oy, x1: ex, y1: ey, size: sizeApparent, color: gs.fill, mode: gs.tr, font: gs.font?.name ?? '' });
+      emit(ex, ey);
     }
     if (!erasedHere) return null;
     flushRemoved();

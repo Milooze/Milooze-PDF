@@ -114,6 +114,48 @@ describe('texte riche : segments et saisie', () => {
   });
 });
 
+describe('blancs et exposants d’origine', () => {
+  const st = (over: Partial<CharStyle> = {}): CharStyle => ({ color: BLUE, fontWeight: 400, italic: false, fontFamily: 'arimo', size: 10, letterSpacing: 0, ...over });
+
+  it('garde la largeur réelle du blanc entre deux fragments (approche propre à l’espace)', () => {
+    const lines: StyledFragment[][] = [
+      [
+        { str: 'Mat.', x: 0, w: 20, size: 10, styles: [{ start: 0, end: 4, style: st() }] },
+        // Blanc de 6 pt alors que l'espace mesure 2,78 pt : approche de 3,22 pt sur l'espace.
+        { str: 'List', x: 26, w: 20, size: 10, styles: [{ start: 0, end: 4, style: st() }], spaceBefore: 3.22 },
+      ],
+    ];
+    const rich = assembleRichBlock(lines);
+    expect(rich.text).toBe('Mat. List');
+    expect(rich.runs).toEqual([{ length: 4 }, { length: 1, letterSpacing: 3.22 }, { length: 4 }]);
+    // Mesureur : l'espace élargie compte 2,78 + 3,22 = 6 pt.
+    const spaceMeasurer: Measurer = { width: (t, s) => [...t].map((c) => (c === ' ' ? 0.278 : 0.5)).reduce((a, b) => a + b, 0) * s.fontSize, metrics: measurer.metrics };
+    const layout = layoutText(rich.text, { ...base, fontSize: 10 }, 1e6, spaceMeasurer, rich.runs);
+    expect(layout.lines[0].width).toBeCloseTo(20 + 6 + 20, 3);
+  });
+
+  it('exprime un exposant par un décalage de ligne de base relatif au corps', () => {
+    const lines: StyledFragment[][] = [
+      [
+        { str: '25 m', x: 0, w: 20, size: 10, styles: [{ start: 0, end: 4, style: st() }] },
+        { str: '2', x: 20, w: 3, size: 6, styles: [{ start: 0, end: 1, style: st({ size: 6, rise: 3.5 }) }] },
+      ],
+    ];
+    const rich = assembleRichBlock(lines);
+    expect(rich.text).toBe('25 m2');
+    expect(rich.runs).toEqual([{ length: 4 }, { length: 1, fontScale: 0.6, rise: 0.35 }]);
+    const layout = layoutText(rich.text, { ...base, fontSize: 10, lineHeight: 1.2 }, 1e6, measurer, rich.runs);
+    const sup = layout.lines[0].spans!.find((s) => s.text === '2')!;
+    expect(sup.rise).toBeCloseTo(3.5, 3);
+    // L'exposant tient dans la boîte de ligne (12 pt) : la ligne ne bouge pas…
+    expect(layout.lines[0].height).toBeCloseTo(12, 3);
+    // … mais un exposant qui dépasse l'agrandit (ligne de base principale préservée).
+    const tall = layoutText(rich.text, { ...base, fontSize: 10, lineHeight: 1.2 }, 1e6, measurer, [{ length: 4 }, { length: 1, fontScale: 0.6, rise: 0.6 }]);
+    expect(tall.lines[0].height).toBeGreaterThan(12);
+    expect(tall.lines[0].baseline).toBeGreaterThan(layout.lines[0].baseline);
+  });
+});
+
 describe('mise en page du texte riche', () => {
   it('respecte chaque saut de ligne et le corps de chaque segment', () => {
     const runs: TextRun[] = [{ length: 12, fontWeight: 700, fontScale: 6.2 / 5.6 }, { length: 10 }];

@@ -86,7 +86,7 @@ const TextBody = memo(function TextBody({ el, hidden }: { el: TextElement; hidde
       {layout.lines.map((line, i) =>
         line.spans ? (
           // Texte riche : chaque morceau posé sur la ligne de base calculée.
-          line.spans.map((sp, k) => <GlyphRun key={`${i}-${k}`} text={sp.text} style={sp.style} x={line.x + sp.x} baseline={line.baseline} />)
+          line.spans.map((sp, k) => <GlyphRun key={`${i}-${k}`} text={sp.text} style={sp.style} x={line.x + sp.x} baseline={line.baseline - (sp.rise ?? 0)} />)
         ) : (
           <GlyphRun key={i} text={line.text} style={el.style} x={line.x} baseline={line.baseline} />
         ),

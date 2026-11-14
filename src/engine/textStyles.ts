@@ -61,6 +61,12 @@ export interface ColorRange {
   color: string | null;
   /** Nom de la police dans le PDF (BaseFont), '' si inconnu. */
   font: string;
+  /** Référence de l'objet police (« 12 0 R »), '' si inconnue. */
+  fontRef: string;
+  /** Approche Tc apparente (pt). */
+  tc: number;
+  /** Espacement des mots Tw apparent (pt). */
+  tw: number;
 }
 
 /**
@@ -83,7 +89,7 @@ export function colorsForFragment(
   const len = Math.sqrt(len2);
   /** Position le long du fragment (0 = début, 1 = fin) et écart à sa ligne de base. */
   const project = (x: number, y: number) => ({ t: ((x - a.x) * dx + (y - a.y) * dy) / len2, off: Math.abs((x - a.x) * dy - (y - a.y) * dx) / len });
-  const hits: { t0: number; t1: number; color: string | null; font: string }[] = [];
+  const hits: { t0: number; t1: number; color: string | null; font: string; fontRef: string; tc: number; tw: number }[] = [];
   for (const p of probes) {
     if (p.mode === 3 || p.mode === 7) continue;
     const s = project(p.x0, p.y0);
@@ -94,7 +100,7 @@ export function colorsForFragment(
     // Recouvrement avec le fragment (tolérance d'un demi-caractère).
     const pad = 0.5 / n;
     if (hi < -pad || lo > 1 + pad) continue;
-    hits.push({ t0: lo, t1: hi, color: p.color, font: p.font ?? '' });
+    hits.push({ t0: lo, t1: hi, color: p.color, font: p.font ?? '', fontRef: p.fontRef ?? '', tc: p.tc ?? 0, tw: p.tw ?? 0 });
   }
   if (!hits.length) return [];
   hits.sort((p, q) => p.t0 - q.t0);
@@ -116,9 +122,9 @@ export function colorsForFragment(
   const ranges: ColorRange[] = [];
   for (let i = 0; i < n; i++) {
     const last = ranges[ranges.length - 1];
-    const { color, font } = picks[i];
-    if (last && last.color === color && last.font === font) last.end = i + 1;
-    else ranges.push({ start: i, end: i + 1, color, font });
+    const { color, font, fontRef, tc, tw } = picks[i];
+    if (last && last.color === color && last.font === font && last.fontRef === fontRef && last.tc === tc && last.tw === tw) last.end = i + 1;
+    else ranges.push({ start: i, end: i + 1, color, font, fontRef, tc, tw });
   }
   return ranges;
 }
@@ -137,6 +143,8 @@ export interface CharStyle {
   size: number;
   /** Approche (pt) qui redonne au fragment sa largeur exacte dans le PDF. */
   letterSpacing?: number;
+  /** Décalage de la ligne de base par rapport à celle de la ligne (pt, exposant > 0). */
+  rise?: number;
 }
 
 export interface StyledFragment {
@@ -146,6 +154,12 @@ export interface StyledFragment {
   size: number;
   /** Style par plage de caractères du fragment (au moins une). */
   styles: { start: number; end: number; style: CharStyle }[];
+  /**
+   * Approche (pt) de l'espace insérée avant ce fragment pour que le blanc
+   * entre les deux fragments garde exactement sa largeur d'origine
+   * (justification, tabulations courtes).
+   */
+  spaceBefore?: number;
 }
 
 export interface RichBlock {
@@ -164,7 +178,8 @@ const sameStyle = (a: CharStyle, b: CharStyle) =>
   a.italic === b.italic &&
   a.fontFamily === b.fontFamily &&
   Math.abs(a.size - b.size) < 0.05 &&
-  Math.abs((a.letterSpacing ?? 0) - (b.letterSpacing ?? 0)) < 0.0005;
+  Math.abs((a.letterSpacing ?? 0) - (b.letterSpacing ?? 0)) < 0.0005 &&
+  Math.abs((a.rise ?? 0) - (b.rise ?? 0)) < 0.05;
 
 /**
  * Approche (pt par caractère) qui redonne à un fragment sa largeur réelle :
@@ -200,7 +215,9 @@ export function assembleRichBlock(lines: StyledFragment[][]): RichBlock {
         const gap = f.x - (prev.x + prev.w);
         const last = chars[chars.length - 1];
         if (gap > Math.min(prev.size, f.size) * 0.18 && last && !/\s/.test(last.ch) && !/^\s/.test(f.str)) {
-          chars.push({ ch: ' ', style: last.style });
+          // L'espace garde la largeur réelle du blanc (approche propre à ce seul caractère).
+          const style = f.spaceBefore !== undefined ? { ...last.style, letterSpacing: f.spaceBefore } : last.style;
+          chars.push({ ch: ' ', style });
         }
       }
       for (const r of f.styles) {
@@ -231,11 +248,16 @@ export function assembleRichBlock(lines: StyledFragment[][]): RichBlock {
   }
   counts.sort((p, q) => q.n - p.n);
   const base = counts[0]?.style ?? chars[0]?.style ?? { color: '#000000', fontWeight: 400, italic: false, fontFamily: 'inter', size: 12, letterSpacing: 0 };
+  // Le style de base n'est jamais décalé : les exposants le sont par rapport à lui.
+  if (base.rise) base.rise = 0;
 
-  // Les blancs prennent le style du caractère précédent : pas de segment inutile.
+  // Les blancs prennent le style du caractère précédent (sauf approche
+  // propre à l'espace) : pas de segment inutile.
   const runs: TextRun[] = [];
   for (let i = 0; i < chars.length; i++) {
-    const st = /\s/.test(chars[i].ch) && i > 0 ? chars[i - 1].style : chars[i].style;
+    const own = chars[i].style;
+    const prev = i > 0 ? chars[i - 1].style : own;
+    const st = /\s/.test(chars[i].ch) && i > 0 ? (sameStyle(own, prev) || Math.abs((own.letterSpacing ?? 0) - (prev.letterSpacing ?? 0)) < 0.0005 ? prev : { ...prev, letterSpacing: own.letterSpacing }) : own;
     chars[i] = { ch: chars[i].ch, style: st };
     const attrs: TextRun = { length: 1 };
     if (st.color !== base.color) attrs.color = st.color;
@@ -245,6 +267,8 @@ export function assembleRichBlock(lines: StyledFragment[][]): RichBlock {
     const scale = Math.round((st.size / base.size) * 1000) / 1000;
     if (Math.abs(scale - 1) >= 0.02) attrs.fontScale = scale;
     if (Math.abs((st.letterSpacing ?? 0) - (base.letterSpacing ?? 0)) >= 0.0005) attrs.letterSpacing = st.letterSpacing ?? 0;
+    const rise = Math.round(((st.rise ?? 0) / base.size) * 1000) / 1000;
+    if (Math.abs(rise) >= 0.02) attrs.rise = rise;
     runs.push(attrs);
   }
   return { text: chars.map((c) => c.ch).join(''), base, runs: normalizeRuns(runs), lineSizes };

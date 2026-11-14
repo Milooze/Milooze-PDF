@@ -48,6 +48,43 @@ describe('regroupement du texte', () => {
     const blocks = groupBlocks(groupLines(frags), frags);
     expect(blocks[0].text).toBe('auto-matique');
   });
+
+  it('assemble une ligne dont les lignes de base diffèrent d’une fraction de point (mots triés dans le désordre)', () => {
+    idx = 0;
+    // Ligne de base qui monte légèrement vers la droite (scan, OCR) : les mots de
+    // droite sont triés avant ceux de gauche.
+    const frags = [frag('Compte', 50, 100.3), frag('rendu', 90, 100.1), frag('de', 125, 99.9), frag('chantier', 142, 99.8)];
+    const lines = groupLines(frags);
+    expect(lines).toHaveLength(1);
+    expect(lines[0].text).toBe('Compte rendu de chantier');
+  });
+
+  it('rattache un exposant à sa ligne au lieu de créer un faux saut de ligne', () => {
+    idx = 0;
+    // « 25 m² » : « ² » plus petit, ligne de base remontée de 3,5 pt, accolé au « m ».
+    const frags = [frag('25 m', 50, 100), { ...frag('2', 70, 96.5, 6), x: 70, w: 3 }, frag('de surface', 50, 112)];
+    const lines = groupLines(frags);
+    expect(lines).toHaveLength(2);
+    expect(lines[0].text).toBe('25 m2');
+    // La ligne de base reste celle du texte principal.
+    expect(lines[0].baseline).toBe(100);
+    const blocks = groupBlocks(lines, frags);
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0].rawText).toBe('25 m2\nde surface');
+  });
+
+  it('garde dans un même bloc des lignes dont la police dominante diffère mais qui en partagent une', () => {
+    idx = 0;
+    // Libellé en gras (police f2) suivi d'une valeur en romain (f1), puis une ligne en romain.
+    const frags = [frag('Recommended:', 50, 100, 10, 'f2'), frag('8', 115, 100, 10, 'f1'), frag('Mat. List pos. 13', 50, 112, 10, 'f1')];
+    const blocks = groupBlocks(groupLines(frags), frags);
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0].rawText).toBe('Recommended: 8\nMat. List pos. 13');
+    // Un titre dans une autre police, sans police commune, reste un bloc à part.
+    idx = 0;
+    const separate = [frag('Titre', 50, 100, 10, 'f2'), frag('Texte du paragraphe', 50, 112, 10, 'f1')];
+    expect(groupBlocks(groupLines(separate), separate)).toHaveLength(2);
+  });
 });
 
 // Police à chasse fixe fictive : chaque caractère mesure 0,5 × corps.

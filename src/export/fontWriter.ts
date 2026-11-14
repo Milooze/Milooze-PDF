@@ -37,6 +37,7 @@ import {
 } from 'pdf-lib';
 import { subsetFont } from '@/engine/subset';
 import { coverText, shapeText, type HbFont, type ShapedGlyph } from '@/engine/typo/harfbuzz';
+import { isCffFont } from '@/engine/typo/sfnt';
 
 export interface FontSpec {
   key: string;
@@ -218,7 +219,9 @@ export class PdfTextWriter {
       }
       const info = fontInfo(spec);
       const tagged = `${tagFor(`${spec.key}:${[...u.gids].join(',')}`)}+${spec.psName}`;
-      const fontFile = ctx.flateStream(program, { Length1: program.length });
+      // Contours CFF (police OpenType incorporée réutilisée) : FontFile3 /OpenType.
+      const cff = isCffFont(program);
+      const fontFile = cff ? ctx.flateStream(program, { Subtype: 'OpenType' }) : ctx.flateStream(program, { Length1: program.length });
       const descriptor = ctx.obj({
         Type: 'FontDescriptor',
         FontName: tagged,
@@ -229,7 +232,7 @@ export class PdfTextWriter {
         Descent: info.descent,
         CapHeight: info.capHeight,
         StemV: 80,
-        FontFile2: ctx.register(fontFile),
+        [cff ? 'FontFile3' : 'FontFile2']: ctx.register(fontFile),
       });
       const k = 1000 / spec.hb.upem;
       const gids = [...u.gids].sort((a, b) => a - b);

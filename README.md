@@ -52,11 +52,27 @@ du PDF l’ouvre en édition directement sur la page :
   g / rg / k / cs + sc / scn, XObjects Form compris), sa police, sa graisse, son
   italique et son corps (texte riche par segments) ; un caractère saisi prend le style
   du segment où se trouve le curseur ;
-- police reconnue par son nom réel (BaseFont lu dans le flux) puis **vérifiée par les
-  métriques** (largeur réelle de chaque ligne, à son propre corps, comparée à celle de
-  chaque famille candidate, mise en forme HarfBuzz) ; écart de chasse de chaque segment
-  compensé par une approche propre (largeur de ligne d’origine à ~0,02 pt près) ;
-  interlignage ajusté sur les lignes de base du PDF ;
+- **police du PDF réutilisée telle quelle** (« Exact Match ») : le programme TrueType ou
+  OpenType incorporé est lu dans le dictionnaire de police, sa correspondance Unicode →
+  glyphe reconstituée depuis le PDF (ToUnicode, CIDToGIDMap, encodage), la police
+  recomposée en sfnt chargeable (cmap Unicode, OS/2, name, post synthétisées, tables de
+  positionnement retirées pour retrouver les avances du PDF) et enregistrée pour
+  l’aperçu, l’éditeur, la mesure et l’export ; un caractère saisi absent du
+  sous-ensemble est composé, caractère par caractère, dans la famille livrée dont les
+  avances de glyphes sont les plus proches ;
+- à défaut (police non incorporée, Type1, CFF nu), police reconnue par son nom réel
+  (BaseFont lu dans le flux) puis **vérifiée par les métriques** (largeur réelle de
+  chaque ligne, à son propre corps, comparée à celle de chaque famille candidate, mise
+  en forme HarfBuzz) ;
+- approche `Tc` et espacement des mots `Tw` lus dans le flux, écart de chasse résiduel
+  compensé par une approche propre à chaque segment (largeur de ligne d’origine à
+  ~0,02 pt près), blancs entre fragments gardés à leur largeur réelle (justification,
+  tabulations), exposants et indices rattachés à leur ligne avec leur décalage de ligne
+  de base ; interlignage ajusté sur les lignes de base du PDF ;
+- blocs détectés avec leurs lignes exactes : un libellé en gras suivi de sa valeur en
+  romain reste un seul bloc, un exposant ne crée pas de faux saut de ligne ;
+- **pages scannées** : la reconnaissance du texte (OCR local, à la demande) en fait des
+  blocs modifiables comme les autres, recouverts d’un aplat de la couleur du papier ;
 - texte de l’éditeur et de l’aperçu composé à un corps agrandi puis réduit : les lignes
   tombent sur les lignes de base d’origine à ~0,05 pt près même à 5 ou 6 pt (le
   navigateur arrondit sinon les jambages au pixel), curseur dessiné à l’échelle de
@@ -68,7 +84,16 @@ du PDF l’ouvre en édition directement sur la page :
 - **couche delta** : chaque bloc conserve son texte d’origine, l’historique de ses
   versions (original, retouches humaines, propositions de Claude acceptées, avec modèle
   et consigne) et la provenance de sa dernière modification ; retour à n’importe quelle
-  version, export de la couche dans le JSON.
+  version, export de la couche dans le JSON ;
+- **copier-coller** : dans l’éditeur, une sélection emporte ses styles (couleur, graisse,
+  italique, police, corps, approche, exposant) et se colle à l’identique dans un autre
+  bloc, ou avec ses styles dans Word, Docs ou un courriel (HTML) ; le HTML d’une autre
+  application se colle avec gras, italique, couleur, corps et paragraphes ; hors édition,
+  Ctrl/⌘ C, X et V copient, coupent et collent les éléments sélectionnés, un texte ou une
+  image du presse-papiers ; Ctrl/⌘ C sur un bloc du PDF survolé copie son texte.
+
+Le détail de l’audit et des choix (limites, solutions, extraits de code, pistes pour les
+polices CFF / Type1 et l’écriture manuscrite) est dans `docs/audit-edition-texte.md`.
 
 **Typographie** — mise en forme HarfBuzz (ligatures, crénage, alternances contextuelles)
 partagée par l’aperçu, la césure et l’export ; polices incorporées en Type0 / CIDFontType2
@@ -194,12 +219,15 @@ la reconnaissance par les métriques, la couche delta et l’analyse des répons
 | Zoom | Ctrl/⌘ + / − / 0, Maj 1 (page), Maj 2 (largeur) |
 | Outils | V, H, T, M, L, U, X, N, S, D, G, I |
 | Vue grille / comparaison | Maj G, Maj C |
+| Copier / couper / coller (éléments, texte, image) | Ctrl/⌘ C, Ctrl/⌘ X, Ctrl/⌘ V |
+| Copier le texte d’un bloc du PDF survolé | Ctrl/⌘ C (outil Sélection) |
 | Proposition de Claude | Entrée (accepter), Échap (rejeter) |
 
 ## Limites connues
 
-- Un bloc modifié reçoit un style unique : les mélanges gras / normal dans un même
-  paragraphe sont uniformisés (l’inspecteur le signale).
+- Les polices incorporées en CFF nu (`FontFile3 /Type1C`, `/CIDFontType0C` : InDesign,
+  LuaTeX) et en Type1 (`FontFile` : pdfTeX) ne sont pas encore réutilisées : repli sur la
+  famille livrée la plus proche par les métriques (voir `docs/audit-edition-texte.md`).
 - Une approche non nulle désactive les ligatures (comme dans les navigateurs).
 - Sans caviardage sécurisé, un masque posé à la main recouvre le texte sans le
   supprimer ; le contrôle avant export le rappelle.

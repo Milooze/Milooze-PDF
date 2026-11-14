@@ -91,35 +91,100 @@ function dominantFont(frags: TextFragment[]): { fontName: string; mixed: boolean
   return { fontName: best, mixed: significant > 1 };
 }
 
+interface RawLine {
+  frags: TextFragment[];
+  baseline: number;
+  size: number;
+  left: number;
+  right: number;
+}
+
+const lineBox = (l: RawLine) => ({
+  left: Math.min(...l.frags.map((f) => f.x)),
+  top: Math.min(...l.frags.map((f) => f.top)),
+  bottom: Math.max(...l.frags.map((f) => f.top + f.h)),
+});
+
+/**
+ * Rattache les « satellites » (exposants, indices, appels de note : petits
+ * fragments décalés verticalement mais accolés à une ligne) à leur ligne, au
+ * lieu d'en faire une ligne à part qui créerait un faux saut de ligne.
+ */
+function mergeSatellites(lines: RawLine[]): RawLine[] {
+  const out = [...lines];
+  for (let i = out.length - 1; i >= 0; i--) {
+    const sat = out[i];
+    const satBox = lineBox(sat);
+    let host: RawLine | null = null;
+    let hostDist = Infinity;
+    for (const cand of out) {
+      if (cand === sat || sat.size > cand.size * 0.8) continue;
+      const dy = Math.abs(sat.baseline - cand.baseline);
+      if (dy < cand.size * 0.08 || dy > cand.size * 0.75) continue;
+      const box = lineBox(cand);
+      const overlap = Math.min(satBox.bottom, box.bottom) - Math.max(satBox.top, box.top);
+      if (overlap < (satBox.bottom - satBox.top) * 0.3) continue;
+      // Accolé à la ligne : à droite d'un de ses fragments ou entre deux d'entre eux.
+      const inside = satBox.left >= box.left - cand.size * 0.5 && satBox.left <= cand.right + cand.size * 0.6;
+      if (!inside) continue;
+      if (dy < hostDist) {
+        hostDist = dy;
+        host = cand;
+      }
+    }
+    if (!host) continue;
+    host.frags.push(...sat.frags);
+    host.right = Math.max(host.right, sat.right);
+    out.splice(i, 1);
+  }
+  return out;
+}
+
+/** Ligne de base dominante : médiane des fragments au plus grand corps (les exposants n'y pèsent pas). */
+function dominantBaseline(frags: TextFragment[]): number {
+  const max = Math.max(...frags.map((f) => f.size));
+  const main = frags.filter((f) => f.size >= max * 0.9);
+  const values = main.map((f) => f.baseline).sort((a, b) => a - b);
+  return values[Math.floor(values.length / 2)];
+}
+
 export function groupLines(fragments: TextFragment[]): TextLine[] {
   const usable = fragments.filter((f) => f.str.length > 0 && f.w >= 0 && f.size > 0.5);
   const sorted = [...usable].sort((a, b) => a.baseline - b.baseline || a.x - b.x);
-  const lines: { frags: TextFragment[]; baseline: number; size: number; right: number }[] = [];
+  const grouped: RawLine[] = [];
   for (const f of sorted) {
     if (!f.str.trim()) {
       // Les espaces seuls n'ouvrent pas de ligne mais prolongent la courante.
-      const last = lines[lines.length - 1];
+      const last = grouped[grouped.length - 1];
       if (last && Math.abs(f.baseline - last.baseline) < last.size * 0.3) last.right = Math.max(last.right, f.x + f.w);
       continue;
     }
-    let target: (typeof lines)[number] | undefined;
-    for (let i = lines.length - 1; i >= 0 && i >= lines.length - 6; i--) {
-      const l = lines[i];
+    let target: RawLine | undefined;
+    for (let i = grouped.length - 1; i >= 0 && i >= grouped.length - 6; i--) {
+      const l = grouped[i];
       const sizeRatio = Math.max(l.size, f.size) / Math.min(l.size, f.size);
       const sameBaseline = Math.abs(f.baseline - l.baseline) < Math.min(l.size, f.size) * 0.3;
-      const gap = f.x - l.right;
-      if (sameBaseline && sizeRatio < 1.3 && gap > -l.size * 0.6 && gap < Math.max(l.size, f.size) * 2.5) {
+      // Le fragment prolonge la ligne à droite ou à gauche : des lignes de base
+      // qui diffèrent d'une fraction de point (OCR, légère pente) trient les
+      // mots dans le désordre.
+      const limit = Math.max(l.size, f.size) * 2.5;
+      const after = f.x - l.right;
+      const before = l.left - (f.x + f.w);
+      const adjacent = (after > -l.size * 0.6 && after < limit) || (before > -l.size * 0.6 && before < limit);
+      if (sameBaseline && sizeRatio < 1.3 && adjacent) {
         target = l;
         break;
       }
     }
     if (target) {
       target.frags.push(f);
+      target.left = Math.min(target.left, f.x);
       target.right = Math.max(target.right, f.x + f.w);
     } else {
-      lines.push({ frags: [f], baseline: f.baseline, size: f.size, right: f.x + f.w });
+      grouped.push({ frags: [f], baseline: f.baseline, size: f.size, left: f.x, right: f.x + f.w });
     }
   }
+  const lines = mergeSatellites(grouped).sort((a, b) => a.baseline - b.baseline || lineBox(a).left - lineBox(b).left);
   return lines.map((l) => {
     const frags = l.frags.sort((a, b) => a.x - b.x);
     const { fontName } = dominantFont(frags);
@@ -129,7 +194,7 @@ export function groupLines(fragments: TextFragment[]): TextLine[] {
       fragments: frags.map((f) => f.index),
       text: joinFragments(frags),
       rect,
-      baseline: l.baseline,
+      baseline: dominantBaseline(frags),
       size: sizes[Math.floor(sizes.length / 2)],
       fontName,
     };
@@ -146,14 +211,28 @@ export function groupBlocks(lines: TextLine[], fragments: TextFragment[]): TextB
   const byIndex = new Map(fragments.map((f) => [f.index, f]));
   const sorted = [...lines].sort((a, b) => a.baseline - b.baseline || a.rect.x - b.rect.x);
   const groups: TextLine[][] = [];
+  /** Polices (significatives) d'une ligne. */
+  const fontsOf = new Map<TextLine, Set<string>>();
+  for (const l of sorted) {
+    const set = new Set<string>();
+    for (const i of l.fragments) {
+      const f = byIndex.get(i);
+      if (f && f.str.trim()) set.add(f.fontName);
+    }
+    fontsOf.set(l, set);
+  }
   for (const line of sorted) {
     let best: TextLine[] | null = null;
     let bestDelta = Infinity;
+    const lineFonts = fontsOf.get(line)!;
     for (const g of groups) {
       const last = g[g.length - 1];
       const size = Math.max(last.size, line.size);
       if (Math.max(last.size, line.size) / Math.min(last.size, line.size) > 1.15) continue;
-      if (last.fontName !== line.fontName) continue;
+      // Même police dominante, ou au moins une police en commun (libellé en
+      // gras suivi de sa valeur en romain : un seul encadré, pas deux blocs).
+      const lastFonts = fontsOf.get(last)!;
+      if (last.fontName !== line.fontName && ![...lineFonts].some((f) => lastFonts.has(f))) continue;
       const delta = line.baseline - last.baseline;
       if (delta < size * 0.8 || delta > size * 1.9) continue;
       if (g.length >= 2) {

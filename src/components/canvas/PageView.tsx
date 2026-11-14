@@ -13,15 +13,18 @@ import {
 } from '@/engine/geometry';
 import { pressureWidth, simplifyPoints } from '@/engine/ink';
 import type { TextBlock } from '@/engine/text';
-import { usePageText } from '@/hooks/usePageText';
+import { THIN_TEXT_LAYER, usePageText } from '@/hooks/usePageText';
+import { markOcrOffered, ocrKey, recognizePageText, useOcrText } from '@/engine/ocrText';
 import { useRenderSource } from '@/hooks/useErasedPage';
 import { useIsCoarse } from '@/hooks/useMedia';
 import { sampleRegionColors } from '@/lib/color';
 import { cn } from '@/lib/cn';
+import { MOD_LABEL, isTypingTarget, modKey } from '@/lib/platform';
+import { copyText } from '@/state/clipboardActions';
 import { addElement, deleteElements, setElementRects, updateElement } from '@/state/commands';
 import { useDocStore } from '@/state/documentStore';
 import { createInk, createMarkup, createNote, createShape, createStamp, createText } from '@/state/factories';
-import { authorName } from '@/state/settingsStore';
+import { authorName, useSettings } from '@/state/settingsStore';
 import { autoHeight, textElementFromBlock, textOverflow } from '@/state/textOps';
 import { toast } from '@/state/toastStore';
 import type { Branding, DocumentModel, PageElement, PageModel, Point, Rect, TextElement } from '@/state/types';
@@ -187,6 +190,20 @@ export const PageView = memo(function PageView({ page, pageIndex, total, scale, 
   // Un bloc converti ou un outil changé invalide le survol courant.
   useEffect(() => setHover(null), [page.elements, tool, editingId]);
 
+  // Ctrl+C sur un bloc du PDF survolé (rien de sélectionné) : copie son texte.
+  useEffect(() => {
+    if (hover?.kind !== 'block' || hover.block.id === 'line' || selectedIds.length || editingId) return;
+    const block = hover.block;
+    const onKey = (e: KeyboardEvent) => {
+      if (!modKey(e) || e.key.toLowerCase() !== 'c' || isTypingTarget(e.target)) return;
+      e.preventDefault();
+      copyText(block.rawText, { fontFamily: 'inter', fontWeight: 400, italic: false, fontSize: block.size, lineHeight: block.lineHeight, letterSpacing: 0, color: '#111827', align: block.align });
+      toast.success('Texte copié', block.rawText.length > 60 ? `${block.rawText.slice(0, 60)}…` : block.rawText);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [hover, selectedIds.length, editingId]);
+
   const final = finalSize(page);
   const crop = croppedSize(page);
   // Doigt : zones de saisie plus larges (poignées, éléments fins).
@@ -217,6 +234,17 @@ export const PageView = memo(function PageView({ page, pageIndex, total, scale, 
     },
     [page, pageText],
   );
+
+  /** Page sans couche texte : propose (une fois) la reconnaissance OCR de ses blocs. */
+  const offerOcr = () => {
+    const src = page.source;
+    if (!src || !pageText || pageText.charCount >= THIN_TEXT_LAYER) return;
+    if (useOcrText.getState().pages[ocrKey(src.sourceId, src.index)] || !markOcrOffered(src.sourceId, src.index)) return;
+    toast.info('Page sans texte sélectionnable', 'Scan ou image : reconnaître le texte pour le modifier ?', {
+      label: 'Reconnaître (OCR)',
+      run: () => void recognizePageText(src.sourceId, src.index, useSettings.getState().exportSettings.ocrLanguage).catch(() => undefined),
+    });
+  };
 
   const sampleBackground = (r: Rect): string => {
     const entry = getPageCanvas(page.id);
@@ -382,6 +410,7 @@ export const PageView = memo(function PageView({ page, pageIndex, total, scale, 
           void startEditingBlock(block);
           return;
         }
+        offerOcr();
         gesture.current = { type: 'textbox', start: p };
         return;
       }
@@ -863,7 +892,7 @@ export const PageView = memo(function PageView({ page, pageIndex, total, scale, 
           })()}
         >
           <MousePointerClick className="size-3 text-accent-fg" />
-          Double-cliquez pour modifier ce texte
+          Double-cliquez pour modifier · {MOD_LABEL}+C pour copier
         </div>
       )}
 

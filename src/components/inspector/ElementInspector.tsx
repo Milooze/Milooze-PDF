@@ -29,7 +29,7 @@ import { ColorPicker } from '@/components/ui/ColorPicker';
 import { Label, NumberField, Segmented, Select, Slider, Switch, TextArea, TextInput } from '@/components/ui/Field';
 import { Row, Section } from '@/components/ui/Section';
 import { useEraseStatus } from '@/engine/erasedPreview';
-import { FONT_FAMILIES, getFamily, hasItalic, nearestWeight, weightsFor } from '@/engine/fonts';
+import { FONT_FAMILIES, getFamily, hasItalic, isPdfFamily, nearestWeight, weightsFor } from '@/engine/fonts';
 import { cn } from '@/lib/cn';
 import { formatDateTime } from '@/lib/format';
 import { deleteElements, duplicateElements, elementName, reorderElement, setElementsLocked, updateElement } from '@/state/commands';
@@ -142,6 +142,7 @@ function TypographySection({ el }: { el: TextElement }) {
             setStyle('Police', { fontFamily: fam, fontWeight: nearestWeight(fam, s.fontWeight) });
           }}
         >
+          {isPdfFamily(s.fontFamily) && <option value={s.fontFamily}>Police du PDF ({getFamily(s.fontFamily).label})</option>}
           {FONT_FAMILIES.map((f) => (
             <option key={f.id} value={f.id}>
               {f.label}

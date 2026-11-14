@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { availableActions, redo, undo } from '@/app/actions';
 import { activateTool } from '@/components/canvas/ToolPalette';
 import { isTypingTarget, modKey } from '@/lib/platform';
+import { copySelection, cutSelection, pasteFromEvent } from '@/state/clipboardActions';
 import { deleteElements, duplicateElements, nudgeElements, rotatePages } from '@/state/commands';
 import { getDoc, useDocStore } from '@/state/documentStore';
 import { openFromPicker } from '@/state/fileActions';
@@ -28,6 +29,8 @@ const TOOL_KEYS: Record<string, ToolId> = {
 export function useShortcuts(): void {
   useEffect(() => {
     let nudgeKey = 0;
+    /** Copie demandée au clavier, en attente de l'événement copy (qui ne vient pas toujours sans sélection de texte). */
+    let pendingCopy: 'copy' | 'cut' | null = null;
     const onKeyDown = (e: KeyboardEvent) => {
       const ui = useUiStore.getState();
       const doc = getDoc();
@@ -68,6 +71,17 @@ export function useShortcuts(): void {
           e.preventDefault();
           if (e.shiftKey) redo();
           else undo();
+        } else if ((key === 'c' || key === 'x') && ui.selectedElementIds.length) {
+          // L'événement copy / cut écrit le presse-papiers ; à défaut (aucune
+          // sélection de texte dans la page), écriture directe un instant après.
+          pendingCopy = key === 'c' ? 'copy' : 'cut';
+          setTimeout(() => {
+            if (!pendingCopy) return;
+            const kind = pendingCopy;
+            pendingCopy = null;
+            if (kind === 'copy') copySelection();
+            else cutSelection();
+          }, 0);
         } else if (key === 'y') {
           e.preventDefault();
           redo();
@@ -149,13 +163,35 @@ export function useShortcuts(): void {
       if (e.key.startsWith('Arrow')) useDocStore.getState().seal();
     };
     const onBlur = () => useUiStore.getState().setSpaceHeld(false);
+    const onCopy = (e: ClipboardEvent) => {
+      if (isTypingTarget(e.target) || useUiStore.getState().dialog) return;
+      if (!useUiStore.getState().selectedElementIds.length) return;
+      pendingCopy = null;
+      if (copySelection(e.clipboardData)) e.preventDefault();
+    };
+    const onCut = (e: ClipboardEvent) => {
+      if (isTypingTarget(e.target) || useUiStore.getState().dialog) return;
+      if (!useUiStore.getState().selectedElementIds.length) return;
+      pendingCopy = null;
+      if (cutSelection(e.clipboardData)) e.preventDefault();
+    };
+    const onPaste = (e: ClipboardEvent) => {
+      if (isTypingTarget(e.target) || useUiStore.getState().dialog || !getDoc()) return;
+      if (pasteFromEvent(e.clipboardData)) e.preventDefault();
+    };
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onBlur);
+    window.addEventListener('copy', onCopy);
+    window.addEventListener('cut', onCut);
+    window.addEventListener('paste', onPaste);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
+      window.removeEventListener('copy', onCopy);
+      window.removeEventListener('cut', onCut);
+      window.removeEventListener('paste', onPaste);
     };
   }, []);
 }
