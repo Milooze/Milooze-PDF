@@ -3,7 +3,10 @@ import {
   Archive,
   Bookmark,
   Check,
+  Eye,
+  EyeOff,
   FileDown,
+  Lock,
   FileJson,
   FileText,
   Globe,
@@ -127,6 +130,14 @@ export function ExportDialog() {
   const presets = allPresets(custom);
   const isPdf = settings.format === 'pdf' || settings.format === 'pdf-ocr';
   const hasForms = useDocStore((s) => Object.values(s.sources).some((src) => src.info.hasForms));
+  // Protection : jamais enregistrée dans les réglages (mot de passe en mémoire le temps de l'export).
+  const [protect, setProtect] = useState(false);
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [perms, setPerms] = useState({ print: true, copy: true, modify: false });
+  const archive = settings.quality === 'archive';
+  const protectActive = isPdf && protect && !archive;
+  const protectInvalid = protectActive && !password && perms.print && perms.copy && perms.modify;
 
   useEffect(() => {
     if (open) {
@@ -146,7 +157,7 @@ export function ExportDialog() {
   };
 
   const doExport = async () => {
-    if (busy) return;
+    if (busy || protectInvalid) return;
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     setBusy(true);
@@ -154,7 +165,10 @@ export function ExportDialog() {
       // Sur mobile, le fichier est d'abord proposé au partage système (Mail,
       // Drive, Fichiers…) : le partage exige un nouveau geste de l'utilisateur.
       const shareFirst = mobile && (isNativeApp() || (typeof navigator.share === 'function' && typeof navigator.canShare === 'function'));
-      const res = await runExport(settings, baseName, setProgress, ctrl.signal, { download: !shareFirst });
+      const res = await runExport(settings, baseName, setProgress, ctrl.signal, {
+        download: !shareFirst,
+        protect: protectActive ? { userPassword: password, permissions: perms } : undefined,
+      });
       for (const w of res.warnings) toast.warning('Point d’attention', w);
       if (shareFirst && canShareFile(res.file)) {
         setResult(res);
@@ -245,7 +259,7 @@ export function ExportDialog() {
           <Button variant="ghost" onClick={() => (busy ? abortRef.current?.abort() : setDialog(null))}>
             {busy ? 'Interrompre' : 'Annuler'}
           </Button>
-          <Button variant="primary" loading={busy} icon={<FileDown className="size-4" />} onClick={() => void doExport()}>
+          <Button variant="primary" loading={busy} disabled={protectInvalid} icon={protectActive ? <Lock className="size-4" /> : <FileDown className="size-4" />} onClick={() => void doExport()}>
             Exporter {FORMAT_INFO[settings.format].ext.toUpperCase()}
           </Button>
         </>
@@ -395,6 +409,50 @@ export function ExportDialog() {
                     : 'Les valeurs saisies font partie de la page et ne sont plus modifiables. Sinon, le formulaire reste remplissable dans le PDF exporté.'
                 }
               />
+            </div>
+          )}
+
+          {isPdf && (
+            <div className="rounded-lg border border-line bg-subtle px-3 py-2">
+              <Switch
+                checked={protectActive}
+                disabled={archive}
+                onCheckedChange={setProtect}
+                label={
+                  <span className="inline-flex items-center gap-1.5">
+                    <Lock className="size-3.5" /> Protéger le PDF
+                  </span>
+                }
+                description={archive ? 'Indisponible en archivage : le PDF/A interdit le chiffrement.' : 'Chiffrement AES-256 : mot de passe d’ouverture et droits (impression, copie, modification).'}
+              />
+              {protectActive && (
+                <div className="mt-2 space-y-2 border-t border-line pt-2">
+                  <div>
+                    <Label hint="facultatif">Mot de passe d’ouverture</Label>
+                    <div className="flex items-center gap-1.5">
+                      <TextInput
+                        type={showPassword ? 'text' : 'password'}
+                        value={password}
+                        autoComplete="new-password"
+                        onChange={(e) => setPassword(e.target.value)}
+                        onKeyDown={(e) => e.stopPropagation()}
+                        placeholder="Sans mot de passe : seuls les droits s’appliquent"
+                        className="flex-1"
+                      />
+                      <IconButton size="sm" label={showPassword ? 'Masquer' : 'Afficher'} onClick={() => setShowPassword((v) => !v)}>
+                        {showPassword ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+                      </IconButton>
+                    </div>
+                    {password && <p className="mt-1 text-[11px] text-warning">Notez-le : sans lui, le fichier exporté ne pourra plus être ouvert (votre projet Milooze reste modifiable).</p>}
+                  </div>
+                  <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-3">
+                    <Switch checked={perms.print} onCheckedChange={(v) => setPerms((p) => ({ ...p, print: v }))} label="Impression" />
+                    <Switch checked={perms.copy} onCheckedChange={(v) => setPerms((p) => ({ ...p, copy: v }))} label="Copie du texte" />
+                    <Switch checked={perms.modify} onCheckedChange={(v) => setPerms((p) => ({ ...p, modify: v }))} label="Modification" />
+                  </div>
+                  {protectInvalid && <p className="text-[11px] text-fg-subtle">Ajoutez un mot de passe ou retirez un droit pour protéger le fichier.</p>}
+                </div>
+              )}
             </div>
           )}
 

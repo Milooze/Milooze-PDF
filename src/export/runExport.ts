@@ -8,6 +8,7 @@ import { getDoc, getPrimarySource, useDocStore } from '@/state/documentStore';
 import type { ExportSettings } from '@/state/types';
 import type { ComposeProgress } from './compose';
 import { FORMAT_INFO } from './presets';
+import type { ProtectOptions } from './encrypt';
 
 export interface ExportOutcome {
   fileName: string;
@@ -21,6 +22,8 @@ export interface ExportOutcome {
 export interface ExportDelivery {
   /** Télécharge le fichier dès la fin de l'export (par défaut). */
   download?: boolean;
+  /** Mot de passe et droits du PDF (jamais enregistrés dans les réglages). */
+  protect?: ProtectOptions;
 }
 
 export function defaultBaseName(): string {
@@ -60,7 +63,7 @@ export async function runExport(
 
   onProgress?.({ phase: 'Chargement du moteur d’export', ratio: 0.01 });
   const { composePdf } = await import('./compose');
-  const result = await composePdf(doc, sources, { settings, fileName, onProgress, signal });
+  const result = await composePdf(doc, sources, { settings, fileName, onProgress, signal, protect: delivery.protect });
   const file = new File([result.bytes as Uint8Array<ArrayBuffer>], fileName, { type: 'application/pdf' });
   if (download) downloadBlob(file, fileName, file.type);
   useDocStore.setState({ exportedRevision: revision });
@@ -71,6 +74,7 @@ export async function runExport(
   if (result.ocrPages) details.push(`Couche OCR ajoutée sur ${result.ocrPages} page(s)`);
   if (result.redactedPages) details.push(`${result.redactedPages} page(s) caviardée(s)`);
   if (settings.quality === 'archive') details.push('Métadonnées PDF/A-2b et profil sRGB incorporés');
+  else if (delivery.protect) details.push(delivery.protect.userPassword ? 'Protégé par mot de passe (AES-256)' : 'Droits restreints (AES-256)');
   const warnings = [...result.warnings];
   if (settings.quality === 'archive') {
     const missing = Object.values(sources).flatMap((s) => s.info.nonEmbeddedFonts);

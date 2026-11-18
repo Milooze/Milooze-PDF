@@ -139,7 +139,6 @@ function Field({
     title: label,
     disabled: !interactive,
     onPointerDown: stop,
-    onKeyDown: stop,
     onFocus,
     onBlur,
     className: 'focus:ring-1 focus:ring-accent/70',

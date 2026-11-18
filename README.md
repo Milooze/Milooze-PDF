@@ -146,6 +146,10 @@ décalages, diff pixel, pages déplacées ; une colonne à la fois sur télépho
 export ; **caviardage sécurisé** : le texte sous les masques est retiré du flux, la page
 n’est recomposée en image que si une image ou un tracé porteur d’information est touché.
 Sur mobile, le fichier exporté peut être envoyé à une autre application (partage système).
+**Protection** : chiffrement AES-256 (révision 6 de la norme) avec mot de passe
+d’ouverture facultatif et droits au choix (impression, copie du texte, modification) ;
+le mot de passe n’est jamais enregistré (indisponible en PDF/A, qui interdit le
+chiffrement).
 
 **Mobile et PWA** — interface dédiée sous 768 px : barre d’outils au pouce (Pages,
 Outils, Claude, Propriétés, Comparer), tiroirs coulissants, fenêtres en feuilles,

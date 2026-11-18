@@ -63,6 +63,7 @@ import { recompressImages, type CompressionStats } from './compress';
 import { PdfTextWriter, type FontSpec } from './fontWriter';
 import { ocrCanvas, ocrSourcePage, type OcrWord } from './ocr';
 import { applyPdfA } from './pdfa';
+import { protectPdf, type ProtectOptions } from './encrypt';
 
 export const PRODUCER = 'Milooze PDF (pdf-lib, HarfBuzz)';
 export const CREATOR = 'Milooze PDF';
@@ -79,6 +80,8 @@ export interface ComposeOptions {
   signal?: AbortSignal;
   /** Rendu rapide pour le diff : ni compression, ni PDF/A, ni OCR. */
   preview?: boolean;
+  /** Protection par mot de passe et droits (incompatible avec PDF/A). */
+  protect?: ProtectOptions;
 }
 
 export interface ComposeResult {
@@ -738,8 +741,14 @@ export async function composePdf(model: DocumentModel, sources: Record<string, S
       date,
     });
   }
+  const protect = opts.protect && !opts.preview && !archive ? opts.protect : null;
+  if (protect) {
+    report('Chiffrement (AES-256)', 0.92);
+    await protectPdf(out, protect);
+  }
   report('Écriture du fichier', 0.93);
-  const bytes = await out.save({ useObjectStreams: settings.quality === 'web' && !opts.preview, addDefaultPage: false, updateFieldAppearances: false });
+  // Un document chiffré s'écrit sans flux d'objets (chaînes chiffrées une à une).
+  const bytes = await out.save({ useObjectStreams: settings.quality === 'web' && !opts.preview && !protect, addDefaultPage: false, updateFieldAppearances: false });
   report('Terminé', 1);
   return {
     bytes,
