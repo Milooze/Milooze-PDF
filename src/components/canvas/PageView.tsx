@@ -1,4 +1,4 @@
-import { AlertTriangle, MousePointerClick } from 'lucide-react';
+import { AlertTriangle, MousePointerClick, ArrowDownToLine } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getPageCanvas } from '@/engine/canvasRegistry';
 import {
@@ -25,6 +25,7 @@ import { addElement, deleteElements, setElementRects, updateElement } from '@/st
 import { useDocStore } from '@/state/documentStore';
 import { createInk, createMarkup, createMeasure, createNote, createShape, createStamp, createText } from '@/state/factories';
 import { authorName, useSettings } from '@/state/settingsStore';
+import { pushFollowingText } from '@/state/flowActions';
 import { autoHeight, textElementFromBlock, textOverflow } from '@/state/textOps';
 import { toast } from '@/state/toastStore';
 import type { Branding, DocumentModel, PageElement, PageModel, Point, Rect, TextElement } from '@/state/types';
@@ -872,6 +873,22 @@ export const PageView = memo(function PageView({ page, pageIndex, total, scale, 
                     >
                       <AlertTriangle style={{ width: 9 * px, height: 9 * px }} />
                       Débordement
+                      {overflow.excess > 0.2 && !editingId && selectedOnPage.length === 1 && (
+                        <button
+                          type="button"
+                          data-page-ignore
+                          className="pointer-events-auto ml-1 flex items-center gap-0.5 rounded bg-black/15 hover:bg-black/25"
+                          style={{ padding: `0 ${3 * px}px`, borderRadius: 2 * px }}
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void pushFollowingText(el.id);
+                          }}
+                        >
+                          <ArrowDownToLine style={{ width: 9 * px, height: 9 * px }} />
+                          Décaler la suite
+                        </button>
+                      )}
                     </div>
                   )}
                   {selectedOnPage.length === 1 &&

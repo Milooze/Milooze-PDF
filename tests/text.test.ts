@@ -131,3 +131,87 @@ describe('composition du texte', () => {
     expect(l.height).toBeLessThanOrEqual(15.01);
   });
 });
+
+describe('tableaux : une cellule par bloc', () => {
+  /** Nomenclature : en-têtes en gras, quantités et prix alignés à droite. */
+  function bom() {
+    idx = 0;
+    const frags: TextFragment[] = [];
+    const head = ['Rep.', 'Qté', 'Désignation', 'Prix'];
+    const rows = [
+      ['1', '8', 'Vis HM 8.8', '12,40'],
+      ['2', '16', 'Rondelle plate', '3,10'],
+      ['3', '8', 'Écrou M16', '5,75'],
+      ['4', '2', 'Bride PN16', '1 248,00'],
+    ];
+    // Colonnes : Rep. à gauche (50), Qté à droite (bord 130), Désignation à gauche (170), Prix à droite (bord 400).
+    const place = (t: string, col: number, y: number, font: string) => {
+      const w = t.length * 5;
+      const x = col === 0 ? 50 : col === 1 ? 130 - w : col === 2 ? 170 : 400 - w;
+      frags.push(frag(t, x, y, 10, font));
+    };
+    head.forEach((t, c) => place(t, c, 100, 'bold'));
+    rows.forEach((r, ri) => r.forEach((t, c) => place(t, c, 118 + ri * 14, 'reg')));
+    return frags;
+  }
+
+  it('découpe les colonnes en cellules alignées comme la colonne', () => {
+    const frags = bom();
+    const blocks = groupBlocks(groupLines(frags), frags);
+    // 5 rangées × 4 colonnes : chaque cellule est son propre bloc.
+    expect(blocks).toHaveLength(20);
+    const cell = (t: string) => blocks.find((b) => b.text === t)!;
+    expect(cell('16').align).toBe('right');
+    expect(cell('1 248,00').align).toBe('right');
+    expect(cell('Rondelle plate').align).toBe('left');
+    // En-tête posé sur une colonne alignée à droite : aligné à droite aussi.
+    expect(cell('Prix').align).toBe('right');
+    // Espace disponible : jusqu'aux colonnes voisines (Désignation commence à 170).
+    const q = cell('16').cell!;
+    expect(q.x).toBeLessThan(80);
+    expect(q.x + q.w).toBeGreaterThanOrEqual(130);
+    expect(q.x + q.w).toBeLessThan(170);
+    const d = cell('Rondelle plate').cell!;
+    expect(d.x).toBeLessThanOrEqual(170);
+    expect(d.x + d.w).toBeGreaterThan(260);
+  });
+
+  it('découpe aussi les rangées que pdf.js a fusionnées par des espaces', () => {
+    const frags = bom();
+    // Espaces entre cellules d'une même rangée : chaque rangée devient une seule ligne.
+    const bridged: TextFragment[] = [];
+    const rows = new Map<number, TextFragment[]>();
+    for (const f of frags) rows.set(f.baseline, [...(rows.get(f.baseline) ?? []), f]);
+    for (const r of rows.values()) {
+      r.sort((a, b) => a.x - b.x);
+      r.forEach((f, i) => {
+        bridged.push(f);
+        const next = r[i + 1];
+        if (next) bridged.push({ ...frag(' ', f.x + f.w, f.baseline, 10, f.fontName), w: next.x - (f.x + f.w) });
+      });
+    }
+    const lines = groupLines(bridged);
+    expect(lines).toHaveLength(5);
+    const blocks = groupBlocks(lines, bridged);
+    expect(blocks).toHaveLength(20);
+    const cell = (t: string) => blocks.find((b) => b.text === t)!;
+    expect(cell('1 248,00').align).toBe('right');
+    expect(cell('Prix').align).toBe('right');
+    expect(cell('Désignation').align).toBe('left');
+    const d = cell('Écrou M16').cell!;
+    expect(d.x + d.w).toBeGreaterThan(300);
+    expect(d.x + d.w).toBeLessThan(400 - 8 * 5);
+  });
+
+  it('laisse les paragraphes à deux colonnes en paragraphes', () => {
+    idx = 0;
+    const frags: TextFragment[] = [];
+    for (let i = 0; i < 4; i++) {
+      frags.push(frag('Le texte courant de la colonne gauche', 50, 100 + i * 12));
+      frags.push(frag('Et celui de la colonne de droite ici', 300, 100 + i * 12));
+    }
+    const blocks = groupBlocks(groupLines(frags), frags);
+    expect(blocks).toHaveLength(2);
+    expect(blocks.every((b) => b.lines.length === 4 && !b.cell)).toBe(true);
+  });
+});

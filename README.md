@@ -93,7 +93,17 @@ du PDF l’ouvre en édition directement sur la page :
   bloc, ou avec ses styles dans Word, Docs ou un courriel (HTML) ; le HTML d’une autre
   application se colle avec gras, italique, couleur, corps et paragraphes ; hors édition,
   Ctrl/⌘ C, X et V copient, coupent et collent les éléments sélectionnés, un texte ou une
-  image du presse-papiers ; Ctrl/⌘ C sur un bloc du PDF survolé copie son texte.
+  image du presse-papiers ; Ctrl/⌘ C sur un bloc du PDF survolé copie son texte ;
+- **texte qui s’écoule** : un bloc qui a grandi et déborde sur la suite affiche
+  « Décaler la suite » (sur la page et dans l’inspecteur) : le texte qui le suit dans sa
+  colonne descend d’autant, écarts d’origine conservés, en une étape annulable (les
+  filets et images ne bougent pas ; un pied de page éloigné n’est pas entraîné) ;
+- **tableaux cellule par cellule** : les colonnes d’un tableau sont reconnues (lignes
+  courtes ayant des voisines sur la même ligne de base, ou rangées fusionnées par pdf.js
+  découpées sur leurs gouttières communes) ; chaque cellule est un bloc à part, alignée
+  comme sa colonne (montants à droite), qui dispose de la largeur libre jusqu’à la
+  colonne voisine et, si le texte saisi ne tient plus, se resserre (approche puis corps,
+  jusqu’à 70 %) au lieu de passer à la ligne.
 
 Le détail de l’audit et des choix (limites, solutions, extraits de code, pistes pour les
 polices CFF / Type1 et l’écriture manuscrite) est dans `docs/audit-edition-texte.md`.

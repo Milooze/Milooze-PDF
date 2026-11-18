@@ -34,8 +34,10 @@ export interface TextOverflow {
 
 export function textOverflow(el: TextElement): TextOverflow {
   const layout = layoutText(el.text, el.style, el.rect.w, canvasMeasurer, el.runs);
+  // Texte déplacé par l'écoulement : la zone réservée suit (et gagne la place libérée).
+  const flowed = (el.flow?.dy ?? 0) + (el.flow?.grow ?? 0);
   const available = el.mask?.enabled
-    ? { x: el.rect.x, y: el.rect.y, w: el.rect.w, h: Math.max(0, el.mask.rect.y + el.mask.rect.h - el.rect.y) }
+    ? { x: el.rect.x, y: el.rect.y, w: el.rect.w, h: Math.max(0, el.mask.rect.y + el.mask.rect.h + flowed - el.rect.y) }
     : { ...el.rect };
   const bottom = el.rect.y + layout.height;
   const limit = available.y + available.h;
@@ -283,8 +285,23 @@ export async function textElementFromBlock(page: PageModel, block: TextBlock, au
 
   // Boîte : assez large pour chaque ligne (aucune césure ajoutée), alignée sur le bloc.
   const layout = layoutText(rich.text, style, 1e6, canvasMeasurer, runs);
-  const w = Math.max(block.rect.w, layout.contentWidth) * 1.015 + 1;
-  const x = block.align === 'center' ? block.rect.x + block.rect.w / 2 - w / 2 : block.align === 'right' ? block.rect.x + block.rect.w - w : block.rect.x;
+  let w = Math.max(block.rect.w, layout.contentWidth) * 1.015 + 1;
+  let x = block.align === 'center' ? block.rect.x + block.rect.w / 2 - w / 2 : block.align === 'right' ? block.rect.x + block.rect.w - w : block.rect.x;
+  // Cellule de tableau : toute la largeur libre de la colonne, ancrée comme la colonne.
+  if (block.cell) {
+    const { cell } = block;
+    const right = block.rect.x + block.rect.w;
+    if (block.align === 'right') {
+      // Le bord droit du texte ne bouge pas : la cellule s'étend vers la gauche.
+      x = Math.min(right - w, cell.x);
+      w = right - x;
+    } else if (block.align === 'center') {
+      const c = block.rect.x + block.rect.w / 2;
+      const half = Math.max(w / 2, Math.min(c - cell.x, cell.x + cell.w - c));
+      x = c - half;
+      w = half * 2;
+    } else w = Math.max(w, cell.x + cell.w - x);
+  }
   const y = block.lines[0].baseline - (layout.lines[0]?.baseline ?? layoutText('X', style, 100).baselineOffset);
   const h = layoutText(rich.text, style, w, canvasMeasurer, runs).height;
   const maskRect = inflateRect(block.rect, 1, Math.max(0.6, block.size * 0.08));
@@ -293,6 +310,7 @@ export async function textElementFromBlock(page: PageModel, block: TextBlock, au
     origin: { itemIndices: block.fragmentIndices, originalText: rich.text, originalRuns: cloneRuns(runs), mixedStyles: false },
   });
   if (runs) el.runs = runs;
+  if (block.cell) el.cellFit = { letterSpacing: style.letterSpacing, fontSize: style.fontSize };
   // Page scannée (blocs OCR) : rien à effacer dans le flux, un aplat recouvre l'image.
   el.erase = ocr ? 'cover' : 'native';
   el.revisions = [originalRevision(rich.text, Date.now(), runs)];
@@ -304,17 +322,53 @@ export async function textElementFromBlock(page: PageModel, block: TextBlock, au
  * absents d'une police incorporée passent dans sa famille de repli), hauteur
  * recalculée.
  */
-export function setElementText(d: Pick<TextElement, 'text' | 'runs' | 'style' | 'rect'>, text: string): void {
+export function setElementText(d: Pick<TextElement, 'text' | 'runs' | 'style' | 'rect' | 'cellFit'>, text: string): void {
   setElementRich(d, text, d.runs?.length ? remapRuns(d.text, text, d.runs) : undefined);
 }
 
 /** Remplace texte et segments d'un élément (collage, coupure) : couverture des polices et hauteur recalculées. */
-export function setElementRich(d: Pick<TextElement, 'text' | 'runs' | 'style' | 'rect'>, text: string, runs: TextRun[] | undefined | null): void {
+export function setElementRich(d: Pick<TextElement, 'text' | 'runs' | 'style' | 'rect' | 'cellFit'>, text: string, runs: TextRun[] | undefined | null): void {
   const covered = coverRuns(text, d.style, runs);
   if (covered) d.runs = covered;
   else delete d.runs;
   d.text = text;
+  fitCell(d);
   d.rect.h = autoHeight(text, d.style, d.rect.w, d.runs);
+}
+
+/** Approche de base modifiée de `delta` : les approches propres aux segments suivent. */
+function shiftLetterSpacing(d: Pick<TextElement, 'runs' | 'style'>, next: number): void {
+  const delta = next - d.style.letterSpacing;
+  if (!delta) return;
+  if (d.runs) for (const r of d.runs) if (r.letterSpacing !== undefined) r.letterSpacing = round3(r.letterSpacing + delta);
+  d.style.letterSpacing = round3(next);
+}
+
+/**
+ * Cellule de tableau : le texte tient dans la largeur de la colonne, sur ses
+ * lignes (pas de retour automatique). Repart toujours des valeurs d'origine :
+ * approche resserrée jusqu'à 8 % du corps, puis corps réduit jusqu'à 70 %.
+ */
+export function fitCell(d: Pick<TextElement, 'text' | 'runs' | 'style' | 'rect' | 'cellFit'>): void {
+  const orig = d.cellFit;
+  if (!orig) return;
+  shiftLetterSpacing(d, orig.letterSpacing);
+  d.style.fontSize = orig.fontSize;
+  const lines = d.text.split('\n').length;
+  const fits = () => {
+    const l = layoutText(d.text, d.style, d.rect.w, canvasMeasurer, d.runs);
+    return l.lines.length <= lines && l.contentWidth <= d.rect.w + 0.5;
+  };
+  if (fits()) return;
+  // Largeur naturelle de la ligne la plus longue, sans retour.
+  const natural = layoutText(d.text, d.style, 1e6, canvasMeasurer, d.runs);
+  const longest = natural.lines.reduce((a, l) => (l.width > a.width ? l : a), natural.lines[0]);
+  const chars = Math.max(1, [...(longest?.text ?? '')].length);
+  const need = (d.rect.w - (longest?.width ?? 0)) / chars - 0.01;
+  shiftLetterSpacing(d, Math.max(orig.letterSpacing - orig.fontSize * 0.08, orig.letterSpacing + need));
+  if (fits()) return;
+  const size = fitFontSize(d.text, d.style, { w: d.rect.w, h: lines * d.style.fontSize * d.style.lineHeight + 0.5 }, canvasMeasurer, orig.fontSize * 0.7, d.runs);
+  d.style.fontSize = Math.round(size * 100) / 100;
 }
 
 /**

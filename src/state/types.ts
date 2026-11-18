@@ -136,6 +136,16 @@ export interface TextElement extends ElementBase {
   provenance?: { source: 'human' | 'ai'; model?: string; at: number };
   /** Historique des versions du bloc (la première est le texte d'origine). */
   revisions?: TextRevision[];
+  /**
+   * Cellule de tableau : le texte reste dans la largeur de sa colonne en se
+   * resserrant (approche, puis corps) ; valeurs d'origine pour y revenir.
+   */
+  cellFit?: { letterSpacing: number; fontSize: number };
+  /**
+   * Écoulement : texte déplacé de `dy` points sous sa position d'origine
+   * (suite d'un bloc qui a grandi) et place gagnée en dessous (`grow`).
+   */
+  flow?: { dy: number; grow: number };
   origin: {
     /** Indices des fragments de texte pdf.js remplacés. */
     itemIndices: number[];

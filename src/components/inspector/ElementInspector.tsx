@@ -38,6 +38,7 @@ import { STAMP_PRESETS } from '@/state/factories';
 import { noteRevision } from '@/state/revisions';
 import { authorName, useSettings } from '@/state/settingsStore';
 import { modelInfo } from '@/ai/models';
+import { pushFollowingText } from '@/state/flowActions';
 import { autoHeight, fitLetterSpacing, fitSizeForOverflow, setElementText, textOverflow } from '@/state/textOps';
 import { clearRunAttr, cloneRuns } from '@/engine/richText';
 import type {
@@ -217,6 +218,11 @@ function OverflowSection({ el }: { el: TextElement }) {
         </div>
       </div>
       <div className="mt-2.5 grid grid-cols-2 gap-1.5">
+        {o.excess > 0.2 && (
+          <Button className="col-span-2" size="xs" variant="primary" icon={<ArrowDownToLine className="size-3" />} onClick={() => void pushFollowingText(el.id)}>
+            Décaler le texte suivant
+          </Button>
+        )}
         <Button
           size="xs"
           variant="subtle"

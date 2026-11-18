@@ -48,6 +48,11 @@ export interface TextBlock {
   align: 'left' | 'center' | 'right';
   fragmentIndices: number[];
   mixedFonts: boolean;
+  /**
+   * Cellule de tableau : étendue horizontale disponible dans sa colonne
+   * (jusqu'aux colonnes voisines). Le texte édité y reste sur sa ligne.
+   */
+  cell?: { x: number; w: number };
 }
 
 export interface PageText {
@@ -185,20 +190,22 @@ export function groupLines(fragments: TextFragment[]): TextLine[] {
     }
   }
   const lines = mergeSatellites(grouped).sort((a, b) => a.baseline - b.baseline || lineBox(a).left - lineBox(b).left);
-  return lines.map((l) => {
-    const frags = l.frags.sort((a, b) => a.x - b.x);
-    const { fontName } = dominantFont(frags);
-    const rect = unionRects(frags.map((f) => ({ x: f.x, y: f.top, w: f.w, h: f.h })))!;
-    const sizes = frags.map((f) => f.size).sort((a, b) => a - b);
-    return {
-      fragments: frags.map((f) => f.index),
-      text: joinFragments(frags),
-      rect,
-      baseline: dominantBaseline(frags),
-      size: sizes[Math.floor(sizes.length / 2)],
-      fontName,
-    };
-  });
+  return lines.map((l) => lineFromFragments(l.frags));
+}
+
+function lineFromFragments(fragments: TextFragment[]): TextLine {
+  const frags = [...fragments].sort((a, b) => a.x - b.x);
+  const { fontName } = dominantFont(frags);
+  const rect = unionRects(frags.map((f) => ({ x: f.x, y: f.top, w: f.w, h: f.h })))!;
+  const sizes = frags.map((f) => f.size).sort((a, b) => a - b);
+  return {
+    fragments: frags.map((f) => f.index),
+    text: joinFragments(frags),
+    rect,
+    baseline: dominantBaseline(frags),
+    size: sizes[Math.floor(sizes.length / 2)],
+    fontName,
+  };
 }
 
 function median(values: number[]): number {
@@ -256,7 +263,12 @@ export function groupBlocks(lines: TextLine[], fragments: TextFragment[]): TextB
     else groups.push([line]);
   }
 
-  return groups.map((g, i) => {
+  const tabular = splitTabularGroups(groups, byIndex);
+  const cells = [...tabular.cells, ...splitTableColumns(tabular.rest, sorted)].sort(
+    (a, b) => a.lines[0].baseline - b.lines[0].baseline || a.lines[0].rect.x - b.lines[0].rect.x,
+  );
+
+  return cells.map(({ lines: g, cell, align: cellAlign }, i) => {
     let text = '';
     for (const l of g) {
       if (!text) text = l.text;
@@ -267,7 +279,7 @@ export function groupBlocks(lines: TextLine[], fragments: TextFragment[]): TextB
     const size = median(g.map((l) => l.size));
     const spacings = g.slice(1).map((l, k) => l.baseline - g[k].baseline);
     const lineHeight = spacings.length ? Math.round((median(spacings) / size) * 100) / 100 : 1.2;
-    let align: TextBlock['align'] = 'left';
+    let align: TextBlock['align'] = cellAlign ?? 'left';
     if (g.length >= 2) {
       const lefts = g.map((l) => l.rect.x);
       const rights = g.map((l) => l.rect.x + l.rect.w);
@@ -291,8 +303,220 @@ export function groupBlocks(lines: TextLine[], fragments: TextFragment[]): TextB
       align,
       fragmentIndices: frags.map((f) => f.index),
       mixedFonts: mixed,
+      ...(cell ? { cell } : {}),
     };
   });
+}
+
+interface Gutter {
+  x0: number;
+  x1: number;
+}
+
+/** Fragments encrés d'une ligne, de gauche à droite. */
+function inkOf(line: TextLine, byIndex: Map<number, TextFragment>): TextFragment[] {
+  return line.fragments
+    .map((i) => byIndex.get(i))
+    .filter((f): f is TextFragment => !!f && !!f.str.trim())
+    .sort((a, b) => a.x - b.x);
+}
+
+/** Blancs de plus d'un corps et demi entre fragments : séparations de colonnes possibles. */
+function wideGaps(line: TextLine, byIndex: Map<number, TextFragment>): Gutter[] {
+  const ink = inkOf(line, byIndex);
+  const out: Gutter[] = [];
+  for (let i = 1; i < ink.length; i++) {
+    const end = Math.max(...ink.slice(0, i).map((f) => f.x + f.w));
+    if (ink[i].x - end > line.size * 1.5) out.push({ x0: end, x1: ink[i].x });
+  }
+  return out;
+}
+
+/**
+ * Gouttières d'un tableau dont pdf.js a fusionné chaque rangée en une ligne :
+ * bandes verticales libres d'encre dans toutes les lignes, ouvertes par un
+ * grand blanc dans la plupart d'entre elles. Null si le groupe est du texte
+ * courant.
+ */
+export function tableGutters(lines: TextLine[], byIndex: Map<number, TextFragment>): Gutter[] | null {
+  if (lines.length < 2) return null;
+  const gaps = lines.map((l) => wideGaps(l, byIndex));
+  if (gaps.filter((g) => g.length).length < Math.max(2, Math.ceil(lines.length * 0.6))) return null;
+  const inks = lines.map((l) => inkOf(l, byIndex));
+  const size = median(lines.map((l) => l.size));
+  const gutters: Gutter[] = [];
+  for (const c of gaps.flat().sort((a, b) => a.x0 - b.x0)) {
+    if (gutters.some((g) => Math.min(g.x1, c.x1) - Math.max(g.x0, c.x0) > 0)) continue;
+    let lo = c.x0;
+    let hi = c.x1;
+    let hits = 0;
+    let contradicted = false;
+    lines.forEach((_, i) => {
+      const g = gaps[i].find((x) => Math.min(x.x1, hi) - Math.max(x.x0, lo) > size * 0.3);
+      if (g) {
+        hits++;
+        lo = Math.max(lo, g.x0);
+        hi = Math.min(hi, g.x1);
+      } else if (inks[i].some((f) => f.x < hi - 0.5 && f.x + f.w > lo + 0.5)) contradicted = true;
+    });
+    if (!contradicted && hits >= Math.max(2, Math.ceil(lines.length * 0.5)) && hi - lo > size * 0.5) gutters.push({ x0: lo, x1: hi });
+  }
+  return gutters.length ? gutters.sort((a, b) => a.x0 - b.x0) : null;
+}
+
+/** Découpe une ligne sur des gouttières : une ligne par cellule non vide (index de colonne). */
+function cutLine(line: TextLine, gutters: Gutter[], byIndex: Map<number, TextFragment>): { col: number; line: TextLine }[] {
+  const cols = new Map<number, TextFragment[]>();
+  for (const f of inkOf(line, byIndex)) {
+    const cx = f.x + f.w / 2;
+    const col = gutters.filter((g) => cx > (g.x0 + g.x1) / 2).length;
+    cols.set(col, [...(cols.get(col) ?? []), f]);
+  }
+  return [...cols].map(([col, frags]) => ({ col, line: lineFromFragments(frags) }));
+}
+
+/**
+ * Tableaux dont les rangées sont fusionnées (pdf.js comble les blancs par des
+ * espaces) : chaque rangée est découpée en cellules sur les gouttières
+ * communes, les en-têtes posés juste au-dessus aussi.
+ */
+function splitTabularGroups(groups: TextLine[][], byIndex: Map<number, TextFragment>): { cells: CellGroup[]; rest: TextLine[][] } {
+  const cells: CellGroup[] = [];
+  const used = new Set<TextLine[]>();
+  for (const g of groups) {
+    const gutters = tableGutters(g, byIndex);
+    if (!gutters) continue;
+    const size = median(g.map((l) => l.size));
+    const top = Math.min(...g.map((l) => l.rect.y));
+    const bottom = Math.max(...g.map((l) => l.rect.y + l.rect.h));
+    // En-têtes (ou total) : lignes voisines sans encre dans les gouttières.
+    const extra = groups.filter((o) => {
+      if (o === g || used.has(o) || o.length > 2) return false;
+      const oTop = Math.min(...o.map((l) => l.rect.y));
+      const oBottom = Math.max(...o.map((l) => l.rect.y + l.rect.h));
+      const near = oBottom <= top + 1 ? top - oBottom : oTop - bottom;
+      if (near < -1 || near > size * 2.5) return false;
+      // Un en-tête peut déborder dans une gouttière, jamais en franchir le milieu.
+      return o.every((l) => inkOf(l, byIndex).every((f) => gutters.every((gt) => !(f.x < (gt.x0 + gt.x1) / 2 && f.x + f.w > (gt.x0 + gt.x1) / 2)))) && o.some((l) => wideGaps(l, byIndex).length);
+    });
+    used.add(g);
+    extra.forEach((o) => used.add(o));
+    const pieces = [...g, ...extra.flat()].flatMap((l) => cutLine(l, gutters, byIndex).map((p) => ({ ...p, header: !g.includes(l) })));
+    const ncols = gutters.length + 1;
+    for (let col = 0; col < ncols; col++) {
+      const inCol = pieces.filter((p) => p.col === col);
+      if (!inCol.length) continue;
+      const body = inCol.filter((p) => !p.header).map((p) => p.line);
+      const ref = body.length ? body : inCol.map((p) => p.line);
+      const lefts = ref.map((l) => l.rect.x);
+      const rights = ref.map((l) => l.rect.x + l.rect.w);
+      const centers = ref.map((l) => l.rect.x + l.rect.w / 2);
+      const align: TextBlock['align'] = ref.length < 2 || spreadOf(lefts) <= 1.5 ? 'left' : spreadOf(rights) <= 1.5 ? 'right' : spreadOf(centers) <= 2 ? 'center' : 'left';
+      const pad = size * 0.6;
+      const inkLeft = Math.min(...inCol.map((p) => p.line.rect.x));
+      const inkRight = Math.max(...inCol.map((p) => p.line.rect.x + p.line.rect.w));
+      const x = col > 0 ? Math.min(inkLeft, gutters[col - 1].x0 + pad) : inkLeft;
+      const x1 = col < gutters.length ? Math.max(inkRight, gutters[col].x1 - pad) : inkRight;
+      for (const p of inCol) {
+        // En-tête : aligné comme la colonne s'il en épouse le bord.
+        let a = align;
+        if (p.header) {
+          const l = p.line;
+          a = align === 'right' && Math.abs(l.rect.x + l.rect.w - Math.max(...rights)) <= 1.5 ? 'right' : align === 'center' && Math.abs(l.rect.x + l.rect.w / 2 - median(centers)) <= 2 ? 'center' : 'left';
+        }
+        cells.push({ lines: [p.line], cell: { x, w: x1 - x }, align: a });
+      }
+    }
+  }
+  return { cells, rest: groups.filter((g) => !used.has(g)) };
+}
+
+interface CellGroup {
+  lines: TextLine[];
+  cell?: { x: number; w: number };
+  align?: TextBlock['align'];
+}
+
+const spreadOf = (v: number[]) => Math.max(...v) - Math.min(...v);
+const wordCount = (t: string) => t.trim().split(/\s+/).filter(Boolean).length;
+
+/**
+ * Colonnes de tableau : un groupe de lignes courtes dont chaque ligne a des
+ * voisines sur la même ligne de base (les autres cellules de la rangée) est
+ * une colonne, pas un paragraphe. Elle est découpée en cellules (une par
+ * ligne) qui gardent l'alignement de la colonne et l'espace disponible
+ * jusqu'aux colonnes voisines ; les en-têtes posés au-dessus en profitent.
+ */
+export function splitTableColumns(groups: TextLine[][], allLines: TextLine[]): CellGroup[] {
+  const extent = (g: TextLine[]) => ({ left: Math.min(...g.map((l) => l.rect.x)), right: Math.max(...g.map((l) => l.rect.x + l.rect.w)) });
+  const rowSiblings = (l: TextLine, left: number, right: number) =>
+    allLines.filter((o) => o !== l && Math.abs(o.baseline - l.baseline) < Math.min(o.size, l.size) * 0.35 && (o.rect.x >= right - 0.5 || o.rect.x + o.rect.w <= left + 0.5));
+  /** Espace libre jusqu'aux cellules voisines, commun à toutes les lignes. */
+  const room = (g: TextLine[], left: number, right: number) => {
+    let lo = -Infinity;
+    let hi = Infinity;
+    for (const l of g) {
+      for (const o of rowSiblings(l, left, right)) {
+        const pad = Math.max(l.size, o.size) * 0.6;
+        if (o.rect.x + o.rect.w <= left + 0.5) lo = Math.max(lo, o.rect.x + o.rect.w + pad);
+        else hi = Math.min(hi, o.rect.x - pad);
+      }
+    }
+    const x = Number.isFinite(lo) ? Math.min(lo, left) : left;
+    const x1 = Number.isFinite(hi) ? Math.max(hi, right) : right;
+    return { x, w: x1 - x };
+  };
+  const columnAlign = (g: TextLine[]): TextBlock['align'] => {
+    const lefts = g.map((l) => l.rect.x);
+    const rights = g.map((l) => l.rect.x + l.rect.w);
+    const centers = g.map((l) => l.rect.x + l.rect.w / 2);
+    if (spreadOf(lefts) <= 1.5) return 'left';
+    if (spreadOf(rights) <= 1.5) return 'right';
+    if (spreadOf(centers) <= 2) return 'center';
+    return 'left';
+  };
+
+  const out: CellGroup[] = [];
+  const columns: { left: number; right: number; top: number; bottom: number; size: number; cell: { x: number; w: number } }[] = [];
+  const pending: TextLine[][] = [];
+  for (const g of groups) {
+    if (g.length < 2) {
+      pending.push(g);
+      continue;
+    }
+    const { left, right } = extent(g);
+    const withSiblings = g.filter((l) => rowSiblings(l, left, right).length > 0).length;
+    const words = g.map((l) => wordCount(l.text)).sort((a, b) => a - b)[g.length >> 1];
+    const isColumn = withSiblings >= Math.max(2, Math.ceil(g.length * 0.67)) && words <= 4;
+    if (!isColumn) {
+      out.push({ lines: g });
+      continue;
+    }
+    const cell = room(g, left, right);
+    const align = columnAlign(g);
+    const size = median(g.map((l) => l.size));
+    columns.push({ left, right, top: Math.min(...g.map((l) => l.rect.y)), bottom: Math.max(...g.map((l) => l.rect.y + l.rect.h)), size, cell });
+    for (const l of g) out.push({ lines: [l], cell, align });
+  }
+  // Ligne isolée (en-tête, total) dans l'axe d'une colonne, juste au-dessus ou au-dessous.
+  for (const g of pending) {
+    const l = g[0];
+    const col = columns.find((c) => {
+      const overlap = Math.min(c.right, l.rect.x + l.rect.w) - Math.max(c.left, l.rect.x);
+      const near = l.rect.y + l.rect.h <= c.top + 1 ? c.top - (l.rect.y + l.rect.h) : l.rect.y - c.bottom;
+      return overlap > Math.min(c.right - c.left, l.rect.w) * 0.5 && near >= -1 && near <= c.size * 2.5 && rowSiblings(l, l.rect.x, l.rect.x + l.rect.w).length > 0;
+    });
+    if (!col) {
+      out.push({ lines: g });
+      continue;
+    }
+    const right = l.rect.x + l.rect.w;
+    const align: TextBlock['align'] = Math.abs(right - col.right) <= 1.5 && Math.abs(l.rect.x - col.left) > 1.5 ? 'right' : Math.abs(l.rect.x + l.rect.w / 2 - (col.left + col.right) / 2) <= 2 && Math.abs(l.rect.x - col.left) > 1.5 ? 'center' : 'left';
+    const x = Math.min(col.cell.x, l.rect.x);
+    out.push({ lines: g, cell: { x, w: Math.max(col.cell.x + col.cell.w, right) - x }, align });
+  }
+  // Ordre de lecture d'origine (haut en bas, gauche à droite).
+  return out.sort((a, b) => a.lines[0].baseline - b.lines[0].baseline || a.lines[0].rect.x - b.lines[0].rect.x);
 }
 
 /* ------------------------------------------------------------------ */
