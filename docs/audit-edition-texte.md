@@ -156,8 +156,8 @@ Avec la police incorporée, le résidu est nul : l'approche vaut exactement `Tc`
 | Programme de police | État | Méthode proposée |
 |---|---|---|
 | TrueType (`FontFile2`), OpenType (`FontFile3 /OpenType`) | **réutilisé** | — |
-| CFF nu (`FontFile3 /Type1C`, `/CIDFontType0C`) : InDesign, LuaTeX | repli métrique | envelopper le CFF dans un sfnt `OTTO` : `head`, `hhea`, `maxp` (v0.5), `hmtx` depuis les `/Widths` ou `/W` du PDF (GID ← charset CFF), `cmap` depuis l'encodage / ToUnicode, puis le même `rebuildFont`. ~250 lignes (lecture des INDEX, charset, FDSelect pour les CID). |
-| Type1 (`FontFile`) : pdfTeX, vieux générateurs | repli métrique | conversion Type1 → CFF (décryptage eexec, charstrings Type1 → Type2) comme le fait pdf.js ; coûteux, à n'envisager que si des documents cibles l'exigent. |
+| CFF nu (`FontFile3 /Type1C`, `/CIDFontType0C`) : InDesign, LuaTeX | **réutilisée** (mise à jour) : conversion OpenType de pdf.js reprise, voir `extractConvertedFont` | ~~envelopper le CFF dans un sfnt `OTTO` : `head`, `hhea`, `maxp` (v0.5), `hmtx` depuis les `/Widths` ou `/W` du PDF (GID ← charset CFF), `cmap` depuis l'encodage / ToUnicode, puis le même `rebuildFont`. ~250 lignes (lecture des INDEX, charset, FDSelect pour les CID).~~ |
+| Type1 (`FontFile`) : pdfTeX, LibreOffice | **réutilisée** (mise à jour) : même voie, pdf.js convertit déjà le Type 1 en CFF | ~~conversion Type1 → CFF à écrire~~ : inutile, celle de pdf.js est reprise. |
 | Type3 (glyphes dessinés en opérateurs) | repli métrique | chaque glyphe est un mini-flux : rejouable en tracé vectoriel (SVG) pour un rendu à l'identique, mais inexploitable par HarfBuzz ; hors périmètre. |
 | Police non incorporée (14 standard) | Arimo / Tinos / Cousine, chasses identiques | — |
 

@@ -117,8 +117,8 @@ du PDF l’ouvre en édition directement sur la page :
   colonne voisine et, si le texte saisi ne tient plus, se resserre (approche puis corps,
   jusqu’à 70 %) au lieu de passer à la ligne.
 
-Le détail de l’audit et des choix (limites, solutions, extraits de code, pistes pour les
-polices CFF / Type1 et l’écriture manuscrite) est dans `docs/audit-edition-texte.md`.
+Le détail de l’audit et des choix (limites, solutions, extraits de code, polices
+CFF / Type1, écriture manuscrite) est dans `docs/audit-edition-texte.md`.
 
 **Rechercher et remplacer** (Ctrl/⌘ F, Ctrl+H) — dans tout le document, texte d’origine
 du PDF et texte modifié, sans tenir compte des accents ni de la casse (« batiment » trouve
