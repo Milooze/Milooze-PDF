@@ -9,6 +9,7 @@ import { formatBytes } from '@/lib/format';
 import { setTitle, updateBranding, updateMetadata } from '@/state/commands';
 import { useDoc, useDocStore } from '@/state/documentStore';
 import type { BandContent, Branding, FontFamilyId, PageNumberPosition } from '@/state/types';
+import { DocumentReviewSection } from '@/components/ai/DocumentReviewSection';
 
 const stop = (e: React.KeyboardEvent) => e.stopPropagation();
 
@@ -52,6 +53,8 @@ export function DocumentInspector() {
   const setB = (recipe: (b: Draft<Branding>) => void, label?: string) => updateBranding(recipe, label);
   return (
     <div>
+      <DocumentReviewSection />
+
       <Section title="Document" icon={<FileText className="size-3.5" />}>
         <div>
           <Label>Titre</Label>

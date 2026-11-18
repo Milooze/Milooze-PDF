@@ -122,6 +122,11 @@ Caladea ≈ Cambria, plus Inter, Roboto, Open Sans, Lato, Source Serif 4, JetBra
 - Sélecteur de modèle dans les paramètres : liste dynamique lue sur l’API Models pour
   la clé saisie (modèles actifs, capacités : effort, sorties structurées, contexte),
   liste par défaut sans clé (Opus 5.5, Sonnet 5.5, Haiku 5.5).
+- **Révision de tout le document** (inspecteur « Document » ou palette de commandes) :
+  les pages sont relues l’une après l’autre avec une progression et un bouton
+  « Arrêter », puis un rapport liste chaque correction proposée à l’endroit exact du
+  changement (mot barré / mot ajouté, raison donnée par Claude), à accepter, rejeter ou
+  voir sur la page, une par une ou toutes à la fois.
 - Révision d’un bloc ou de **toute la page** (sortie JSON structurée) : chaque
   proposition apparaît sur la page en mini-diff « Ancien / Nouveau », à accepter ou
   rejeter en un clic ou un tap (Entrée / Échap) ; barre de revue pour naviguer entre les

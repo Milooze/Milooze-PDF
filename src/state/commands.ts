@@ -62,11 +62,11 @@ export function elementName(el: PageElement): string {
 /* Éléments                                                            */
 /* ------------------------------------------------------------------ */
 
-export function addElement(pageId: string, element: PageElement, label?: string): void {
+export function addElement(pageId: string, element: PageElement, label?: string, opts: { select?: boolean } = {}): void {
   const ok = apply(label ?? `Ajouter ${elementName(element)}`, (d) => {
     findPage(d, pageId)?.elements.push(element as Draft<PageElement>);
   });
-  if (ok) useUiStore.getState().selectElements([element.id], pageId);
+  if (ok && opts.select !== false) useUiStore.getState().selectElements([element.id], pageId);
 }
 
 /** Met à jour un élément par recette ; `coalesce` fusionne les mises à jour rapprochées. */

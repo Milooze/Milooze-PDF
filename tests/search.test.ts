@@ -128,3 +128,18 @@ describe('remplacement', () => {
     expect(segs.find((s) => s.text.includes('Réel'))!.style).toMatchObject({ color: '#CC0000', fontWeight: 700 });
   });
 });
+
+describe('extrait d’une modification', () => {
+  it('montre le mot changé avec son contexte, pas le début du bloc', async () => {
+    const { changeExcerpt } = await import('../src/lib/changeExcerpt');
+    const before = 'Recommended: 12 × M24×100 8.8-A2F\nActual: 12 × M24×100 in 5.6\nMat. List pos. 17 (p.1292 + p.1293)';
+    const after = before.replace('Actual:', 'Réel :');
+    const parts = changeExcerpt(before, after);
+    expect(parts.filter((p) => p.kind === 'removed').map((p) => p.text).join('')).toContain('Actual');
+    expect(parts.filter((p) => p.kind === 'added').map((p) => p.text).join('')).toContain('Réel');
+    // Le contexte qui suit reste lisible (« 12 × M24×100 »).
+    expect(parts.map((p) => p.text).join('')).toContain('12 × M24');
+    expect(parts[0].text.startsWith('…')).toBe(true);
+    expect(parts.map((p) => p.text).join('').length).toBeLessThan(120);
+  });
+});

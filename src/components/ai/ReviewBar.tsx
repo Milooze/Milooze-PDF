@@ -1,7 +1,7 @@
 import { Check, ChevronLeft, ChevronRight, Loader2, Sparkles, Square, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useEffect, useMemo } from 'react';
-import { acceptAll, cancelPageReview, pruneProposals, rejectAll, useAiStore } from '@/state/aiStore';
+import { acceptAll, cancelPageReview, pruneProposals, rejectAll, stopDocumentReview, useAiStore } from '@/state/aiStore';
 import { useDoc } from '@/state/documentStore';
 import { useUiStore } from '@/state/uiStore';
 
@@ -14,6 +14,7 @@ export function ReviewBar() {
   const proposals = useAiStore((s) => s.proposals);
   const activeId = useAiStore((s) => s.activeId);
   const reviews = useAiStore((s) => s.reviews);
+  const docReview = useAiStore((s) => s.docReview);
   const running = Object.entries(reviews);
 
   // Les cibles disparues (annulation, suppression de page) sont retirées.
@@ -55,11 +56,19 @@ export function ReviewBar() {
               <Loader2 className="ml-1.5 size-3.5 shrink-0 animate-spin text-violet" />
               <span className="px-1 text-[12px] font-medium whitespace-nowrap text-fg">
                 Claude relit la page {running.map(([id]) => pageNo(id)).join(', ')}
-                <span className="text-fg-subtle"> · {running[0][1].received > 0 ? 'rédaction des corrections' : 'analyse'}</span>
+                {docReview?.running ? (
+                  <span className="text-fg-subtle">
+                    {' '}
+                    · {docReview.done + 1}/{docReview.total}
+                    {docReview.proposals ? ` · ${docReview.proposals} proposition${docReview.proposals > 1 ? 's' : ''}` : ''}
+                  </span>
+                ) : (
+                  <span className="text-fg-subtle"> · {running[0][1].received > 0 ? 'rédaction des corrections' : 'analyse'}</span>
+                )}
               </span>
               <button
                 type="button"
-                onClick={() => running.forEach(([id]) => cancelPageReview(id))}
+                onClick={() => (docReview?.running ? stopDocumentReview() : running.forEach(([id]) => cancelPageReview(id)))}
                 className="flex h-7 items-center gap-1 rounded-full px-2.5 text-[12px] text-fg-muted hover:bg-hover hover:text-fg"
               >
                 <Square className="size-3" /> Arrêter

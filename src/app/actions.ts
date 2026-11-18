@@ -4,7 +4,7 @@
  */
 import { activateTool } from '@/components/canvas/ToolPalette';
 import { TEMPLATES, deleteElements, duplicateElements, rotatePages, setPageStatus } from '@/state/commands';
-import { acceptAll, rejectAll, reviewPage } from '@/state/aiStore';
+import { acceptAll, rejectAll, reviewDocument, reviewPage } from '@/state/aiStore';
 import { getDoc, useDocStore } from '@/state/documentStore';
 import { openFromPicker } from '@/state/fileActions';
 import { deletePagesWithUndo, goToPage, insertBlankAfterActive, insertPdfAfterActive, insertTemplateAfterActive } from '@/state/pageActions';
@@ -109,6 +109,18 @@ export function getActions(): AppAction[] {
       run: () => {
         const page = getDoc()?.pages.find((p) => p.id === activeId());
         if (page) void reviewPage(page);
+      },
+    },
+    {
+      id: 'ai-review-document',
+      label: 'Réviser tout le document avec Claude',
+      group: 'Document',
+      needsDoc: true,
+      keywords: 'ia ai correction relecture orthographe toutes pages',
+      run: () => {
+        ui().setRightOpen(true);
+        ui().setInspectorTab('document');
+        void reviewDocument();
       },
     },
     { id: 'ai-accept-all', label: 'Accepter toutes les propositions de Claude', group: 'Document', needsDoc: true, keywords: 'ia valider', run: () => void acceptAll() },
