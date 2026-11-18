@@ -3,6 +3,7 @@
  * raccourcis clavier.
  */
 import { activateTool } from '@/components/canvas/ToolPalette';
+import { compareWithRevision } from '@/state/revisionStore';
 import { TEMPLATES, deleteElements, duplicateElements, rotatePages, setPageStatus } from '@/state/commands';
 import { acceptAll, rejectAll, reviewDocument, reviewPage } from '@/state/aiStore';
 import { getDoc, useDocStore } from '@/state/documentStore';
@@ -78,6 +79,14 @@ export function getActions(): AppAction[] {
       needsDoc: true,
       keywords: 'tableau excel xlsx tableur nomenclature csv extraire',
       run: () => ui().setTablePick(true),
+    },
+    {
+      id: 'compare-revision',
+      label: 'Comparer avec une autre révision…',
+      group: 'Fichier',
+      needsDoc: true,
+      keywords: 'comparer révision plan indice version ancienne nouvelle superposer différences diff',
+      run: () => void compareWithRevision(),
     },
     { id: 'insert-pdf', label: 'Insérer les pages d’un PDF…', group: 'Fichier', needsDoc: true, keywords: 'fusionner merge', run: () => void insertPdfAfterActive() },
     { id: 'close', label: 'Fermer le document', group: 'Fichier', needsDoc: true, run: () => void closeDocument() },

@@ -208,6 +208,8 @@ export interface ShapeElement extends ElementBase {
   fillOpacity: number;
   stroke: string | null;
   strokeWidth: number;
+  /** Contour en nuage de révision (plans) au lieu d'un rectangle. */
+  cloud?: boolean;
 }
 
 export type MeasureUnit = 'mm' | 'cm' | 'm';

@@ -82,6 +82,13 @@ export function longestIncreasing(values: number[]): Set<number> {
   return out;
 }
 
+export interface TextChange {
+  before: string;
+  after: string;
+  removed: Token[];
+  added: Token[];
+}
+
 export interface TextDiffResult {
   removed: Token[];
   added: Token[];
@@ -89,8 +96,8 @@ export interface TextDiffResult {
   shifted: [Token, Token][];
   removedText: string[];
   addedText: string[];
-  /** Segments appariés (suppression → ajout) pour le journal. */
-  changes: { before: string; after: string }[];
+  /** Segments appariés (suppression → ajout) pour le journal, avec leurs mots. */
+  changes: TextChange[];
 }
 
 const SHIFT_TOLERANCE = 2.5;
@@ -100,12 +107,13 @@ export function diffTokens(before: Token[], after: Token[]): TextDiffResult {
   const removed: Token[] = [];
   const added: Token[] = [];
   const shifted: [Token, Token][] = [];
-  const changes: { before: string; after: string }[] = [];
+  const changes: TextChange[] = [];
   let bi = 0;
   let ai = 0;
-  let pendingRemoved: string[] = [];
-  const flush = (addedWords: string[]) => {
-    if (pendingRemoved.length || addedWords.length) changes.push({ before: pendingRemoved.join(' '), after: addedWords.join(' ') });
+  let pendingRemoved: Token[] = [];
+  const flush = (addedToks: Token[]) => {
+    if (pendingRemoved.length || addedToks.length)
+      changes.push({ before: pendingRemoved.map((t) => t.text).join(' '), after: addedToks.map((t) => t.text).join(' '), removed: pendingRemoved, added: addedToks });
     pendingRemoved = [];
   };
   for (const part of parts) {
@@ -113,12 +121,12 @@ export function diffTokens(before: Token[], after: Token[]): TextDiffResult {
     if (part.removed) {
       const toks = before.slice(bi, bi + n);
       removed.push(...toks);
-      pendingRemoved.push(...toks.map((t) => t.text));
+      pendingRemoved.push(...toks);
       bi += n;
     } else if (part.added) {
       const toks = after.slice(ai, ai + n);
       added.push(...toks);
-      flush(toks.map((t) => t.text));
+      flush(toks);
       ai += n;
     } else {
       if (pendingRemoved.length) flush([]);

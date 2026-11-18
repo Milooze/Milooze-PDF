@@ -34,6 +34,7 @@ import {
   type PDFPage,
 } from 'pdf-lib';
 import { coverPaints, maskPaints } from '@/diff/model';
+import { cloudPath } from '@/diff/revisions';
 import { brandingLayout, stampLayout, tokenContext } from '@/engine/branding';
 import { eraseInContent, emptyReport, type EraseReport } from '@/engine/content/eraser';
 import { erasePage, readPageContent } from '@/engine/content/pageContent';
@@ -329,6 +330,18 @@ function drawElement(ctx: DrawCtx, el: PageElement, images: Map<string, PDFImage
       return;
     }
     case 'shape': {
+      if (el.cloud && el.stroke) {
+        page.drawSvgPath(cloudPath(r), {
+          x: 0,
+          y: H,
+          borderColor: pdfColor(el.stroke),
+          borderWidth: el.strokeWidth,
+          color: el.fillOpacity > 0 ? pdfColor(el.fill) : undefined,
+          opacity: el.fillOpacity > 0 ? el.fillOpacity : undefined,
+          borderLineCap: LineCapStyle.Round,
+        });
+        return;
+      }
       if (el.fillOpacity > 0) page.drawRectangle({ x: r.x, y: H - r.y - r.h, width: r.w, height: r.h, color: pdfColor(el.fill), opacity: el.fillOpacity });
       if (el.stroke && el.strokeWidth > 0) {
         const s = el.strokeWidth;

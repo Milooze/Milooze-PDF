@@ -154,6 +154,17 @@ rotation, recadrage) ; image de marque (en-têtes, pieds, numérotation, filigra
 **Comparaison** — PDF importé ↔ rendu réel de l’export : mots ajoutés / supprimés,
 décalages, diff pixel, pages déplacées ; une colonne à la fois sur téléphone.
 
+**Révisions d’un plan** (menu Fichier → « Comparer avec une autre révision… ») — on
+choisit l’ancien indice du plan : les pages sont appariées (par leur texte si des pages
+ont été ajoutées ou retirées), les deux rendus sont **recalés automatiquement** (plan
+re-tracé ou décalé) puis superposés : inchangé en gris, retiré en rouge, ajouté en vert.
+Les différences sont regroupées en **zones numérotées** (« Modification, en bas à
+droite »), une cote modifiée est entourée en entier (« 7718 → 7720 ») ; modes
+Superposition, Rideau (poignée à glisser) et Côte à côte, zoom et zone suivante /
+précédente ; « Marquer les zones sur le document » pose des **nuages de révision**
+(annulables, exportés dans le PDF). Le fichier de référence n’entre ni dans le document
+ni dans l’export.
+
 **Export** — PDF Web, Impression, Archivage PDF/A-2b (XMP, sRGB), PDF interrogeable
 (OCR Tesseract local), Markdown, JSON (avec couche delta) ; préréglages ; contrôle avant
 export ; **caviardage sécurisé** : le texte sous les masques est retiré du flux, la page

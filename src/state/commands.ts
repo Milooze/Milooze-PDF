@@ -70,6 +70,7 @@ export function elementName(el: PageElement): string {
   if (el.type === 'measure') return el.kind === 'distance' ? 'mesure de distance' : 'mesure de surface';
   if (el.type === 'markup') return el.kind === 'highlight' ? 'surlignage' : el.kind === 'underline' ? 'soulignement' : 'barré';
   if (el.type === 'ink' && el.signature) return 'signature';
+  if (el.type === 'shape' && el.cloud) return 'nuage de révision';
   return ELEMENT_NAMES[el.type];
 }
 

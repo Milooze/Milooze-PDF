@@ -4,6 +4,7 @@
  * avec Milooze PDF depuis le système (File Handling), invite d'installation.
  */
 import { create } from 'zustand';
+import { closeRevision, useRevision } from '@/state/revisionStore';
 import { getDoc, useDocStore } from '@/state/documentStore';
 import { insertPdfFile, openAnyFile } from '@/state/session';
 import { toast } from '@/state/toastStore';
@@ -100,6 +101,10 @@ export function initPwa(): void {
       }
       if (ui.editingTextId) {
         (document.activeElement as HTMLElement | null)?.blur();
+        return true;
+      }
+      if (useRevision.getState().reference) {
+        closeRevision();
         return true;
       }
       if (ui.diffOpen) {

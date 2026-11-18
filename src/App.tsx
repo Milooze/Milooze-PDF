@@ -14,6 +14,7 @@ import { SettingsDialog } from '@/components/dialogs/SettingsDialog';
 import { ShortcutsDialog } from '@/components/dialogs/ShortcutsDialog';
 import { SignatureDialog } from '@/components/dialogs/SignatureDialog';
 import { DiffView } from '@/components/diff/DiffView';
+import { RevisionView } from '@/components/diff/RevisionView';
 import { SearchPanel } from '@/components/search/SearchPanel';
 import { TableDialog, TablePickBanner } from '@/components/dialogs/TableDialog';
 import { EmptyState, LoadingState } from '@/components/empty/EmptyState';
@@ -30,6 +31,7 @@ import { useFormNotice } from '@/hooks/useFormNotice';
 import { useShortcuts } from '@/hooks/useShortcuts';
 import { useDoc, useDocStore } from '@/state/documentStore';
 import { useSettings } from '@/state/settingsStore';
+import { useRevision } from '@/state/revisionStore';
 import { useUiStore } from '@/state/uiStore';
 
 const panel = {
@@ -44,14 +46,16 @@ function CenterPane() {
   const loading = useUiStore((s) => s.loading);
   const viewMode = useUiStore((s) => s.viewMode);
   const diffOpen = useUiStore((s) => s.diffOpen);
+  const revisionOpen = useRevision((s) => !!s.reference);
   const mobile = useIsMobile();
   if (loading) return <LoadingState />;
   if (!doc) return <EmptyState />;
-  const view = diffOpen ? 'diff' : viewMode;
+  const view = revisionOpen ? 'revision' : diffOpen ? 'diff' : viewMode;
   return (
     <AnimatePresence mode="wait" initial={false}>
       <motion.div key={view} className="relative size-full" {...panel}>
         {view === 'diff' && <DiffView />}
+        {view === 'revision' && <RevisionView />}
         {view === 'grid' && <GridView />}
         {view === 'page' && (
           <>
@@ -85,6 +89,8 @@ export default function App() {
   const rightOpen = useUiStore((s) => s.rightOpen);
   const loading = useUiStore((s) => s.loading);
   const diffOpen = useUiStore((s) => s.diffOpen);
+  const revisionOpen = useRevision((s) => !!s.reference);
+  const comparing = diffOpen || revisionOpen;
   const mobile = useIsMobile();
   useShortcuts();
   useAutosave();
@@ -136,7 +142,7 @@ export default function App() {
         <TopBar />
         <div className="flex min-h-0 flex-1">
           <AnimatePresence initial={false}>
-            {showSidebars && leftOpen && !diffOpen && (
+            {showSidebars && leftOpen && !comparing && (
               <motion.div key="left" initial={{ width: 0, opacity: 0 }} animate={{ width: 184, opacity: 1 }} exit={{ width: 0, opacity: 0 }} transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }} className="overflow-hidden">
                 <LeftSidebar />
               </motion.div>
@@ -146,7 +152,7 @@ export default function App() {
             <CenterPane />
           </main>
           <AnimatePresence initial={false}>
-            {showSidebars && rightOpen && !diffOpen && (
+            {showSidebars && rightOpen && !comparing && (
               <motion.div key="right" initial={{ width: 0, opacity: 0 }} animate={{ width: 292, opacity: 1 }} exit={{ width: 0, opacity: 0 }} transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }} className="overflow-hidden">
                 <RightSidebar />
               </motion.div>

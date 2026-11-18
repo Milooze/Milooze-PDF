@@ -52,6 +52,7 @@ import { useAiStore } from '@/state/aiStore';
 import { rotatePages } from '@/state/commands';
 import { getPrimarySource, useDoc, useDocStore } from '@/state/documentStore';
 import { openFromPicker } from '@/state/fileActions';
+import { compareWithRevision } from '@/state/revisionStore';
 import { deletePagesWithUndo, duplicatePagesWithFeedback, insertBlankAfterActive, insertPdfAfterActive } from '@/state/pageActions';
 import { closeDocument, openSample, saveProjectFile } from '@/state/session';
 import { useSettings } from '@/state/settingsStore';
@@ -342,6 +343,7 @@ function MenuSheet({ close }: { close: () => void }) {
         <>
           {row('Exporter / partager', <Download className="size-5" />, () => openDialog('export'))}
           {row('Enregistrer le projet', <Save className="size-5" />, saveProjectFile, { hint: '.milooze.json' })}
+          {row('Comparer avec une autre révision', <GitCompareArrows className="size-5" />, () => void compareWithRevision(), { hint: 'plans' })}
           {row(viewMode === 'grid' ? 'Vue page' : 'Vue grille', viewMode === 'grid' ? <Columns2 className="size-5" /> : <LayoutGrid className="size-5" />, () =>
             useUiStore.getState().setViewMode(viewMode === 'grid' ? 'page' : 'grid'),
           )}

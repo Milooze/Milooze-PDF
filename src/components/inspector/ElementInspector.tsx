@@ -615,7 +615,7 @@ function ImageInspector({ el }: { el: ImageElement }) {
 
 function ShapeInspector({ el }: { el: ShapeElement }) {
   return (
-    <Section title="Masque / forme">
+    <Section title={el.cloud ? 'Nuage de révision' : 'Masque / forme'}>
       <div>
         <Label>Remplissage</Label>
         <ColorPicker value={el.fill} onChange={(c) => upd(el, 'Remplissage', (d) => void (d.fill = c))} />
@@ -629,6 +629,9 @@ function ShapeInspector({ el }: { el: ShapeElement }) {
         onCheckedChange={(v) => upd(el, 'Contour', (d) => void (d.stroke = v ? '#111827' : null), false)}
         label="Contour"
       />
+      {el.stroke && (
+        <Switch checked={!!el.cloud} onCheckedChange={(v) => upd(el, 'Nuage de révision', (d) => void (d.cloud = v || undefined), false)} label="Nuage de révision (plans)" />
+      )}
       {el.stroke && (
         <Row>
           <ColorPicker value={el.stroke} onChange={(c) => upd(el, 'Couleur du contour', (d) => void (d.stroke = c))} />

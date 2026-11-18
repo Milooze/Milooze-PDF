@@ -7,6 +7,7 @@ import { inkPaths } from '@/engine/ink';
 import { runStyles } from '@/engine/richText';
 import { canvasMeasurer, layoutText } from '@/engine/textLayout';
 import { useEnsureFonts, useFontVersion } from '@/hooks/useFontVersion';
+import { cloudPath } from '@/diff/revisions';
 import { DEFAULT_SCALE, MEASURE_LINE, MEASURE_TEXT, centroid, labelPlacement, measureLabel, measurePoints } from '@/engine/measure';
 import type { MeasureElement, PageElement, PageScale, Point, TextElement, TextStyle } from '@/state/types';
 
@@ -275,6 +276,18 @@ export const ElementView = memo(function ElementView({ el, hideText, scale }: { 
         />
       );
     case 'shape':
+      if (el.cloud && el.stroke) {
+        const pad = el.strokeWidth;
+        return (
+          <svg
+            className="pointer-events-none absolute overflow-visible"
+            style={{ left: rect.x - pad, top: rect.y - pad, width: rect.w + pad * 2, height: rect.h + pad * 2 }}
+            viewBox={`${rect.x - pad} ${rect.y - pad} ${rect.w + pad * 2} ${rect.h + pad * 2}`}
+          >
+            <path d={cloudPath(rect)} fill={el.fillOpacity > 0 ? el.fill : 'none'} fillOpacity={el.fillOpacity} stroke={el.stroke} strokeWidth={el.strokeWidth} strokeLinejoin="round" />
+          </svg>
+        );
+      }
       return (
         <div
           className="pointer-events-none absolute"

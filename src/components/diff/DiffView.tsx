@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowRight, FileMinus2, FilePlus2, GitCompareArrows, Loader2, MoveVertical, RefreshCw, X } from 'lucide-react';
+import { ArrowRight, FileMinus2, FilePlus2, FileUp, GitCompareArrows, Loader2, MoveVertical, RefreshCw, X } from 'lucide-react';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, IconButton } from '@/components/ui/Button';
 import { Segmented, Switch } from '@/components/ui/Field';
@@ -16,6 +16,7 @@ import { useIsMobile } from '@/hooks/useMedia';
 import { cn } from '@/lib/cn';
 import { getPrimarySource, useDoc, useDocStore } from '@/state/documentStore';
 import type { PageModel, Rect } from '@/state/types';
+import { compareWithRevision } from '@/state/revisionStore';
 import { useUiStore } from '@/state/uiStore';
 
 type Mode = 'text' | 'pixel' | 'both';
@@ -426,6 +427,11 @@ export function DiffView() {
                 { value: 'refined' as const, label: 'Raffinée' },
               ]}
             />
+          )}
+          {!mobile && (
+            <Button size="sm" variant="ghost" icon={<FileUp className="size-3.5" />} onClick={() => void compareWithRevision()}>
+              Comparer avec une autre révision…
+            </Button>
           )}
           {!mobile && <Switch checked={withAnnotations} onCheckedChange={setWithAnnotations} label="Annotations" />}
           <Segmented

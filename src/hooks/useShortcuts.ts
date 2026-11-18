@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { closeRevision, useRevision } from '@/state/revisionStore';
 import { availableActions, redo, undo } from '@/app/actions';
 import { activateTool } from '@/components/canvas/ToolPalette';
 import { isTypingTarget, modKey } from '@/lib/platform';
@@ -156,6 +157,7 @@ export function useShortcuts(): void {
         else if (ui.selectedElementIds.length) ui.selectElements([]);
         else if (ui.selectedPageIds.length) ui.setSelectedPages([]);
         else if (ui.tool !== 'select') ui.setTool('select');
+        else if (useRevision.getState().reference) closeRevision();
         else if (ui.diffOpen) ui.setDiffOpen(false);
         return;
       }

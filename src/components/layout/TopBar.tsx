@@ -40,6 +40,7 @@ import { useSettings } from '@/state/settingsStore';
 import { nextZoomStep, useUiStore, ZOOM_STEPS } from '@/state/uiStore';
 import { openFromPicker } from '@/state/fileActions';
 import { openSearch, useSearch } from '@/state/searchStore';
+import { compareWithRevision } from '@/state/revisionStore';
 
 function Logo() {
   return (
@@ -264,6 +265,9 @@ export function TopBar() {
               </MenuItem>
               <MenuItem icon={<FileSpreadsheet className="size-3.5" />} onSelect={() => useUiStore.getState().setTablePick(true)}>
                 Exporter un tableau vers Excel…
+              </MenuItem>
+              <MenuItem icon={<GitCompareArrows className="size-3.5" />} onSelect={() => void compareWithRevision()}>
+                Comparer avec une autre révision…
               </MenuItem>
               <MenuSeparator />
               <MenuItem icon={<X className="size-3.5" />} onSelect={() => void closeDocument()}>

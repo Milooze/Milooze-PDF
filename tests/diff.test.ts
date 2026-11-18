@@ -43,12 +43,12 @@ describe('diff de texte', () => {
     expect(d.addedText).toEqual(['gros']);
     expect(d.removedText).toEqual([]);
     expect(d.shifted.map(([b]) => b.text)).toEqual(['chat', 'dort']);
-    expect(d.changes).toEqual([{ before: '', after: 'gros' }]);
+    expect(d.changes.map(({ before, after }) => ({ before, after }))).toEqual([{ before: '', after: 'gros' }]);
   });
 
   it('apparie une substitution', () => {
     const d = diffTokens([tok('bleu', 0)], [tok('rouge', 0)]);
-    expect(d.changes).toEqual([{ before: 'bleu', after: 'rouge' }]);
+    expect(d.changes.map(({ before, after }) => ({ before, after }))).toEqual([{ before: 'bleu', after: 'rouge' }]);
   });
 
   it('fusionne les boîtes voisines d’une même ligne', () => {
