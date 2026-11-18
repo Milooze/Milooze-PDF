@@ -146,6 +146,10 @@ décalages, diff pixel, pages déplacées ; une colonne à la fois sur télépho
 export ; **caviardage sécurisé** : le texte sous les masques est retiré du flux, la page
 n’est recomposée en image que si une image ou un tracé porteur d’information est touché.
 Sur mobile, le fichier exporté peut être envoyé à une autre application (partage système).
+**Extraire et diviser** : exporter seulement certaines pages (« 1-3, 5, 8- »), depuis la
+fenêtre d’export, le menu d’une page (« Extraire en PDF… ») ou la sélection de la vue
+grille, et découper en plusieurs PDF (un par page, toutes les N pages ou un par plage),
+réunis dans une archive .zip.
 **Protection** : chiffrement AES-256 (révision 6 de la norme) avec mot de passe
 d’ouverture facultatif et droits au choix (impression, copie du texte, modification) ;
 le mot de passe n’est jamais enregistré (indisponible en PDF/A, qui interdit le

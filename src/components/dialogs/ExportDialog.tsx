@@ -19,7 +19,8 @@ import {
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button, IconButton } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
-import { Label, Select, Switch, TextInput } from '@/components/ui/Field';
+import { Label, NumberField, Segmented, Select, Switch, TextInput } from '@/components/ui/Field';
+import { chunk, formatPageRanges, parsePageRanges } from '@/lib/pageRange';
 import { Kbd } from '@/components/ui/Kbd';
 import { FORMAT_INFO, QUALITY_INFO } from '@/export/presets';
 import { defaultBaseName, runExport, type ExportOutcome } from '@/export/runExport';
@@ -136,11 +137,41 @@ export function ExportDialog() {
   const [showPassword, setShowPassword] = useState(false);
   const [perms, setPerms] = useState({ print: true, copy: true, modify: false });
   const archive = settings.quality === 'archive';
+  // Pages exportées : tout le document, ou une sélection (extraire), éventuellement en plusieurs fichiers.
+  const doc = useDoc();
+  const total = doc?.pages.length ?? 0;
+  const [scope, setScope] = useState<'all' | 'custom'>('all');
+  const [range, setRange] = useState('');
+  const [split, setSplit] = useState<'one' | 'each' | 'ranges' | 'every'>('one');
+  const [every, setEvery] = useState(5);
+  const parsed = scope === 'custom' ? parsePageRanges(range, total) : null;
+  const pageGroups: number[][] | undefined = (() => {
+    const all = scope === 'all' ? Array.from({ length: total }, (_, i) => i) : (parsed?.pages ?? []);
+    if (scope === 'all' && split === 'one') return undefined;
+    if (!all.length) return undefined;
+    if (!isPdf || split === 'one') return [all];
+    if (split === 'each') return all.map((i) => [i]);
+    if (split === 'every') return chunk(all, every);
+    return scope === 'custom' && parsed ? parsed.groups : [all];
+  })();
+  const rangeInvalid = scope === 'custom' && !!parsed?.error;
+  const fileCount = pageGroups?.length ?? 1;
   const protectActive = isPdf && protect && !archive;
   const protectInvalid = protectActive && !password && perms.print && perms.copy && perms.modify;
 
   useEffect(() => {
     if (open) {
+      // Extraction demandée (menu d'une page, sélection de la grille) : pages présélectionnées.
+      const preset = useUiStore.getState().exportPages;
+      if (preset?.length) {
+        setScope('custom');
+        setRange(formatPageRanges(preset));
+        setSplit('one');
+        useUiStore.setState({ exportPages: null });
+      } else {
+        setScope('all');
+        setSplit('one');
+      }
       setBaseName(defaultBaseName());
       setProgress({ phase: '', ratio: 0 });
       setSaving(false);
@@ -157,7 +188,7 @@ export function ExportDialog() {
   };
 
   const doExport = async () => {
-    if (busy || protectInvalid) return;
+    if (busy || protectInvalid || rangeInvalid) return;
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     setBusy(true);
@@ -168,6 +199,7 @@ export function ExportDialog() {
       const res = await runExport(settings, baseName, setProgress, ctrl.signal, {
         download: !shareFirst,
         protect: protectActive ? { userPassword: password, permissions: perms } : undefined,
+        pageGroups,
       });
       for (const w of res.warnings) toast.warning('Point d’attention', w);
       if (shareFirst && canShareFile(res.file)) {
@@ -259,8 +291,8 @@ export function ExportDialog() {
           <Button variant="ghost" onClick={() => (busy ? abortRef.current?.abort() : setDialog(null))}>
             {busy ? 'Interrompre' : 'Annuler'}
           </Button>
-          <Button variant="primary" loading={busy} disabled={protectInvalid} icon={protectActive ? <Lock className="size-4" /> : <FileDown className="size-4" />} onClick={() => void doExport()}>
-            Exporter {FORMAT_INFO[settings.format].ext.toUpperCase()}
+          <Button variant="primary" loading={busy} disabled={protectInvalid || rangeInvalid} icon={protectActive ? <Lock className="size-4" /> : <FileDown className="size-4" />} onClick={() => void doExport()}>
+            {fileCount > 1 ? `Exporter ${fileCount} PDF (ZIP)` : `Exporter ${FORMAT_INFO[settings.format].ext.toUpperCase()}`}
           </Button>
         </>
       }
@@ -364,6 +396,48 @@ export function ExportDialog() {
               </div>
             </div>
           )}
+
+          <div>
+            <Label>Pages</Label>
+            <Segmented
+              value={scope}
+              onChange={(v) => setScope(v)}
+              options={[
+                { value: 'all', label: `Tout le document (${total})` },
+                { value: 'custom', label: 'Pages choisies' },
+              ]}
+            />
+            {scope === 'custom' && (
+              <div className="mt-2">
+                <TextInput
+                  value={range}
+                  autoFocus={!range}
+                  onChange={(e) => setRange(e.target.value)}
+                  onKeyDown={(e) => e.stopPropagation()}
+                  placeholder="ex. 1-3, 5, 8-"
+                  aria-label="Pages à exporter"
+                />
+                <p className={cn('mt-1 text-[11px]', rangeInvalid ? 'text-warning' : 'text-fg-subtle')}>
+                  {rangeInvalid ? parsed!.error : `${parsed!.pages.length} page${parsed!.pages.length > 1 ? 's' : ''} : ${formatPageRanges(parsed!.pages)}`}
+                </p>
+              </div>
+            )}
+            {isPdf && (
+              <div className="mt-2 grid grid-cols-1 items-end gap-2 sm:grid-cols-[1fr_auto]">
+                <div>
+                  <Label>Fichiers</Label>
+                  <Select value={split} onChange={(e) => setSplit(e.target.value as typeof split)}>
+                    <option value="one">Un seul PDF</option>
+                    <option value="each">Un PDF par page</option>
+                    <option value="every">Un PDF toutes les N pages</option>
+                    {scope === 'custom' && <option value="ranges">Un PDF par plage saisie</option>}
+                  </Select>
+                </div>
+                {split === 'every' && <NumberField label="N" value={every} min={1} max={Math.max(1, total)} step={1} onChange={(v) => setEvery(Math.max(1, Math.round(v)))} />}
+              </div>
+            )}
+            {fileCount > 1 && <p className="mt-1 text-[11px] text-fg-subtle">{fileCount} fichiers PDF réunis dans une archive .zip.</p>}
+          </div>
 
           {settings.format === 'pdf-ocr' && (
             <div className="grid grid-cols-2 gap-3">

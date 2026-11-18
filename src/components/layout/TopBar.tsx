@@ -4,6 +4,7 @@ import {
   Command,
   FileDown,
   FileInput,
+  FileOutput,
   FolderOpen,
   GitCompareArrows,
   History,
@@ -249,6 +250,16 @@ export function TopBar() {
               </MenuItem>
               <MenuItem icon={<FileDown className="size-3.5" />} shortcut="Mod+S" onSelect={() => openDialog('export')}>
                 Exporter…
+              </MenuItem>
+              <MenuItem
+                icon={<FileOutput className="size-3.5" />}
+                onSelect={() => {
+                  const ui = useUiStore.getState();
+                  const i = doc.pages.findIndex((p) => p.id === ui.activePageId);
+                  ui.openExportFor([Math.max(0, i)]);
+                }}
+              >
+                Extraire ou diviser des pages…
               </MenuItem>
               <MenuSeparator />
               <MenuItem icon={<X className="size-3.5" />} onSelect={() => void closeDocument()}>

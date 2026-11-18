@@ -10,7 +10,7 @@ import {
 } from '@dnd-kit/core';
 import { SortableContext, rectSortingStrategy, sortableKeyboardCoordinates, useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { CheckCircle2, Copy, RotateCcw, RotateCw, Trash2, TriangleAlert, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { CheckCircle2, Copy, FileOutput, RotateCcw, RotateCw, Trash2, TriangleAlert, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { memo, useState } from 'react';
 import { PageBadges } from '@/components/layout/PageBadges';
 import { PageContextMenu } from '@/components/layout/PageContextMenu';
@@ -155,6 +155,14 @@ export function GridView() {
             </Button>
             <Button size="sm" variant="ghost" icon={<Copy className="size-3.5" />} onClick={() => duplicatePagesWithFeedback(sel)}>
               Dupliquer
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={<FileOutput className="size-3.5" />}
+              onClick={() => useUiStore.getState().openExportFor(sel.map((id) => doc.pages.findIndex((p) => p.id === id)).filter((i) => i >= 0))}
+            >
+              Extraire
             </Button>
             <Button size="sm" variant="ghost" icon={<CheckCircle2 className="size-3.5 text-success" />} onClick={() => setPageStatus(sel, 'approved')}>
               Approuver

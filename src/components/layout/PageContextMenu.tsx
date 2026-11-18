@@ -1,5 +1,6 @@
 import { ContextMenu as C } from 'radix-ui';
-import { CheckCircle2, CircleDashed, Copy, FilePlus2, RotateCcw, RotateCw, Trash2, TriangleAlert } from 'lucide-react';
+import { CheckCircle2, CircleDashed, Copy, FileOutput, FilePlus2, RotateCcw, RotateCw, Trash2, TriangleAlert } from 'lucide-react';
+import { useUiStore } from '@/state/uiStore';
 import type { ReactNode } from 'react';
 import { cn } from '@/lib/cn';
 import { rotatePages, setPageStatus } from '@/state/commands';
@@ -43,6 +44,13 @@ export function PageContextMenu({ pageIds, children }: { pageIds: string[]; chil
           </Item>
           <Item icon={<FilePlus2 className="size-3.5" />} onSelect={() => insertBlankPage(index + 1)}>
             Insérer une page vierge après
+          </Item>
+          <Item
+            icon={<FileOutput className="size-3.5" />}
+            disabled={!doc}
+            onSelect={() => doc && useUiStore.getState().openExportFor(pageIds.map((id) => doc.pages.findIndex((p) => p.id === id)).filter((i) => i >= 0))}
+          >
+            Extraire en PDF{label}…
           </Item>
           <C.Separator className="-mx-1 my-1 h-px bg-line" />
           <C.Label className="px-2 pt-1 pb-1 text-[11px] font-medium tracking-wide text-fg-subtle uppercase">Statut de relecture</C.Label>

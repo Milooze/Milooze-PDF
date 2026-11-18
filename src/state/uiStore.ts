@@ -99,6 +99,10 @@ interface UiState {
   /** Champs de formulaire mis en évidence (fond bleuté). */
   showFormFields: boolean;
   setShowFormFields(on: boolean): void;
+  /** Pages présélectionnées pour la prochaine ouverture de l'export (extraction), indices à partir de 0. */
+  exportPages: number[] | null;
+  /** Ouvre l'export limité à ces pages (extraire, diviser). */
+  openExportFor(pages: number[]): void;
   setPenDetected(on: boolean): void;
   setLoading(loading: LoadingState | null): void;
   setPasswordRequest(req: PasswordRequest | null): void;
@@ -136,6 +140,7 @@ export const useUiStore = create<UiState>()((set, get) => ({
   spaceHeld: false,
   penDetected: false,
   showFormFields: true,
+  exportPages: null,
   loading: null,
   passwordRequest: null,
   scrollRequest: null,
@@ -195,6 +200,9 @@ export const useUiStore = create<UiState>()((set, get) => ({
   },
   setShowFormFields(showFormFields) {
     set({ showFormFields });
+  },
+  openExportFor(exportPages) {
+    set({ exportPages, dialog: 'export' });
   },
   setSpaceHeld(spaceHeld) {
     set({ spaceHeld });

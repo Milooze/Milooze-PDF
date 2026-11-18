@@ -4,6 +4,9 @@
  */
 import { downloadBlob } from '@/lib/download';
 import { formatBytes, sanitizeFileName, stripExtension } from '@/lib/format';
+import { formatPageRanges } from '@/lib/pageRange';
+import { zipFiles } from '@/lib/zip';
+import type { DocumentModel } from '@/state/types';
 import { getDoc, getPrimarySource, useDocStore } from '@/state/documentStore';
 import type { ExportSettings } from '@/state/types';
 import type { ComposeProgress } from './compose';
@@ -24,6 +27,11 @@ export interface ExportDelivery {
   download?: boolean;
   /** Mot de passe et droits du PDF (jamais enregistrés dans les réglages). */
   protect?: ProtectOptions;
+  /**
+   * Pages à exporter (indices à partir de 0), par fichier : un groupe = un
+   * fichier ; plusieurs groupes = une archive zip. Absent : tout le document.
+   */
+  pageGroups?: number[][];
 }
 
 export function defaultBaseName(): string {
@@ -40,13 +48,47 @@ export async function runExport(
   delivery: ExportDelivery = {},
 ): Promise<ExportOutcome> {
   const download = delivery.download ?? true;
-  const doc = getDoc();
-  if (!doc) throw new Error('Aucun document ouvert');
+  const full = getDoc();
+  if (!full) throw new Error('Aucun document ouvert');
   const { sources } = useDocStore.getState();
   const primary = getPrimarySource();
   const info = FORMAT_INFO[settings.format];
-  const fileName = `${sanitizeFileName(baseName || 'document')}${settings.fileSuffix ?? ''}.${info.ext}`;
+  const base = `${sanitizeFileName(baseName || 'document')}${settings.fileSuffix ?? ''}`;
   const revision = useDocStore.getState().revision;
+  const groups = delivery.pageGroups?.map((g) => g.filter((i) => i >= 0 && i < full.pages.length)).filter((g) => g.length);
+  const subset = (indices: number[]): DocumentModel => ({ ...full, pages: indices.map((i) => full.pages[i]) });
+  // Extraction : le document n'est pas « exporté » pour autant.
+  const partial = !!groups?.length && !(groups.length === 1 && groups[0].length === full.pages.length && groups[0].every((p, i) => p === i));
+  const markExported = () => {
+    if (!partial) useDocStore.setState({ exportedRevision: revision });
+  };
+
+  // Découpage en plusieurs PDF : une composition par fichier, réunis dans une archive.
+  if (groups && groups.length > 1 && (settings.format === 'pdf' || settings.format === 'pdf-ocr')) {
+    const { composePdf } = await import('./compose');
+    const entries: { name: string; data: Uint8Array }[] = [];
+    const warnings = new Set<string>();
+    const used = new Set<string>();
+    for (const [k, g] of groups.entries()) {
+      const scale = (p: ComposeProgress) => onProgress?.({ phase: `Fichier ${k + 1} / ${groups.length} · ${p.phase}`, ratio: (k + p.ratio) / groups.length });
+      const result = await composePdf(subset(g), sources, { settings, fileName: base, onProgress: scale, signal, protect: delivery.protect });
+      result.warnings.forEach((w) => warnings.add(w));
+      let name = `${base}-p${formatPageRanges(g).replace(/, /g, '_')}.pdf`;
+      for (let n = 2; used.has(name); n++) name = `${base}-p${formatPageRanges(g).replace(/, /g, '_')}-${n}.pdf`;
+      used.add(name);
+      entries.push({ name, data: result.bytes });
+    }
+    onProgress?.({ phase: 'Création de l’archive', ratio: 1 });
+    const zipName = `${base}.zip`;
+    const zip = zipFiles(entries);
+    const file = new File([zip as Uint8Array<ArrayBuffer>], zipName, { type: 'application/zip' });
+    if (download) downloadBlob(file, zipName, file.type);
+    markExported();
+    return { fileName: zipName, size: zip.byteLength, warnings: [...warnings], details: [`${entries.length} fichiers PDF dans l’archive`], file };
+  }
+
+  const doc = groups?.length ? subset(groups.flat()) : full;
+  const fileName = groups?.length && partial ? `${base}-p${formatPageRanges(groups.flat()).replace(/, /g, '_')}.${info.ext}` : `${base}.${info.ext}`;
 
   if (settings.format === 'markdown' || settings.format === 'json') {
     onProgress?.({ phase: 'Extraction de la structure', ratio: 0.3 });
@@ -56,7 +98,7 @@ export async function runExport(
     onProgress?.({ phase: 'Terminé', ratio: 1 });
     const file = new File([content], fileName, { type: `${info.mime};charset=utf-8` });
     if (download) downloadBlob(file, fileName, file.type);
-    useDocStore.setState({ exportedRevision: revision });
+    markExported();
     const blocks = structure.pages.reduce((n, p) => n + p.blocks.length, 0);
     return { fileName, size: file.size, warnings: [], details: [`${blocks} blocs de texte extraits`], file };
   }
@@ -66,8 +108,9 @@ export async function runExport(
   const result = await composePdf(doc, sources, { settings, fileName, onProgress, signal, protect: delivery.protect });
   const file = new File([result.bytes as Uint8Array<ArrayBuffer>], fileName, { type: 'application/pdf' });
   if (download) downloadBlob(file, fileName, file.type);
-  useDocStore.setState({ exportedRevision: revision });
+  markExported();
   const details: string[] = [];
+  if (partial) details.push(`${doc.pages.length} page${doc.pages.length > 1 ? 's' : ''} sur ${full.pages.length}`);
   if (result.compression?.recompressed) {
     details.push(`${result.compression.recompressed} image(s) recompressée(s), −${formatBytes(result.compression.savedBytes)}`);
   }

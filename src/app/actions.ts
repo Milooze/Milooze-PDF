@@ -58,6 +58,18 @@ export function getActions(): AppAction[] {
     { id: 'sample', label: 'Ouvrir le document d’exemple', group: 'Fichier', keywords: 'demo démo', run: () => void openSample() },
     { id: 'export', label: 'Exporter…', group: 'Fichier', shortcut: 'Mod+S', needsDoc: true, keywords: 'pdf télécharger enregistrer', run: () => ui().openDialog('export') },
     { id: 'save-project', label: 'Enregistrer le projet (.milooze.json)', group: 'Fichier', shortcut: 'Mod+Shift+S', needsDoc: true, run: saveProjectFile },
+    {
+      id: 'extract-pages',
+      label: 'Extraire ou diviser des pages…',
+      group: 'Fichier',
+      needsDoc: true,
+      keywords: 'extraire diviser découper séparer split pages pdf',
+      run: () => {
+        const doc = getDoc();
+        const i = doc?.pages.findIndex((p) => p.id === activeId()) ?? -1;
+        ui().openExportFor([Math.max(0, i)]);
+      },
+    },
     { id: 'insert-pdf', label: 'Insérer les pages d’un PDF…', group: 'Fichier', needsDoc: true, keywords: 'fusionner merge', run: () => void insertPdfAfterActive() },
     { id: 'close', label: 'Fermer le document', group: 'Fichier', needsDoc: true, run: () => void closeDocument() },
 
