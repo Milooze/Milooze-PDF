@@ -34,10 +34,22 @@ toujours vers la dernière version) :
 - Android : `releases/latest/download/Milooze-PDF-Android.apk` ;
 - macOS : `Milooze-PDF-macOS.dmg` ; Linux : `Milooze-PDF-Linux.AppImage` / `.deb`.
 
+**Signature du code** : sans certificat, les installeurs sont publiés non signés (Windows
+affiche « Windows a protégé votre ordinateur »). Pour les signer, ajoutez dans les
+secrets du dépôt (*Settings › Secrets and variables › Actions*) : `CSC_LINK` (certificat
+`.pfx` / `.p12` encodé en base64, ou son URL) et `CSC_KEY_PASSWORD` ; pour macOS
+(Developer ID), ajoutez `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` et `APPLE_TEAM_ID`
+pour la notarisation. La CI le détecte seule et l'indique dans les notes de version.
+
 - **Bureau (Electron)** : l'application web est servie par un protocole `app://`
   privilégié (workers, WebAssembly et polices comme sur le web), sans serveur
   local ; un PDF ouvert depuis l'explorateur (« Ouvrir avec », glisser sur
-  l'icône) s'ouvre dans l'application.
+  l'icône) s'ouvre dans l'application. **Mises à jour** : la version (1.0.N, numéro de
+  la construction) est comparée une fois par jour à la dernière publiée sur la page
+  *Releases* ; une nouvelle version s'annonce avec un bouton « Télécharger » (le bon
+  installeur pour le système). Désactivable, et recherche immédiate, dans
+  Paramètres › Mises à jour. La page *Releases* d'un dépôt privé n'est pas lisible sans
+  compte : la vérification l'indique alors simplement.
 - **Android (Capacitor)** : exports enregistrés dans *Documents › Milooze PDF* et
   partageables par la feuille de partage du système ; bouton Retour qui ferme
   fenêtres et tiroirs ; « Ouvrir avec Milooze PDF » depuis Fichiers, Gmail, Drive.

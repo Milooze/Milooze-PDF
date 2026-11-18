@@ -3,14 +3,71 @@
  *
  * L'application web est servie par un protocole privilégié `app://` (contexte
  * sécurisé : workers, WebAssembly et polices fonctionnent comme sur le web),
- * sans serveur local ni accès réseau autre que l'API Anthropic, utilisée
- * seulement si l'utilisateur configure sa clé.
+ * sans serveur local ni accès réseau autre que l'API Anthropic (seulement si
+ * l'utilisateur configure sa clé) et la vérification des nouvelles versions
+ * (page Releases, désactivable dans les Paramètres).
  */
 const { app, BrowserWindow, ipcMain, protocol, session, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 
 const APP_DIR = path.join(__dirname, 'app');
+const PKG = require('./package.json');
+
+/* ------------------------------------------------------------------ */
+/* Mises à jour : dernière version publiée sur la page Releases        */
+/* ------------------------------------------------------------------ */
+
+/** « 1.0.12 » > « 1.0.9 » (numéros comparés un à un). */
+function compareVersions(a, b) {
+  const pa = String(a).split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = String(b).split('.').map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (d) return d;
+  }
+  return 0;
+}
+
+/** Fichier de la release adapté à ce système (sinon la page de la release). */
+function assetFor(assets) {
+  const names = { win32: /Windows-installateur\.exe$|Windows-portable\.exe$/, darwin: /macOS\.dmg$/, linux: /Linux\.AppImage$/ };
+  const re = names[process.platform];
+  const found = re ? assets.filter((a) => re.test(a.name)) : [];
+  // Windows : la version portable si l'application tourne en portable.
+  const portable = !!process.env.PORTABLE_EXECUTABLE_FILE;
+  return (found.find((a) => (portable ? /portable/ : /installateur/).test(a.name)) ?? found[0])?.browser_download_url ?? null;
+}
+
+/**
+ * Interroge l'API publique des releases (aucune donnée personnelle envoyée).
+ * Un dépôt privé répond 404 : la vérification est alors impossible.
+ */
+async function checkForUpdate() {
+  const { repo, tagPrefix = '' } = PKG.miloozeUpdate ?? {};
+  const current = app.getVersion();
+  if (!repo) return { ok: false, reason: 'unconfigured', current };
+  try {
+    const res = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
+      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Milooze-PDF-Desktop' },
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) return { ok: false, reason: res.status === 404 ? 'private' : 'http', status: res.status, current };
+    const json = await res.json();
+    const latest = String(json.tag_name ?? '').replace(tagPrefix, '').replace(/^v/, '');
+    return {
+      ok: true,
+      current,
+      latest,
+      newer: compareVersions(latest, current) > 0,
+      page: json.html_url,
+      download: assetFor(json.assets ?? []),
+      publishedAt: json.published_at ?? null,
+    };
+  } catch {
+    return { ok: false, reason: 'offline', current };
+  }
+}
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -127,6 +184,12 @@ if (!app.requestSingleInstanceLock()) {
     });
     // Permissions : aucune (ni caméra, ni micro, ni géolocalisation…).
     session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
+    ipcMain.handle('check-update', () => checkForUpdate());
+    ipcMain.handle('app-version', () => app.getVersion());
+    ipcMain.handle('open-external', (_event, url) => {
+      // Seulement des adresses web sûres (page ou fichier de la release).
+      if (typeof url === 'string' && /^https:\/\//i.test(url)) void shell.openExternal(url);
+    });
     ipcMain.on('renderer-ready', () => {
       rendererReady = true;
       for (const f of pending.splice(0)) sendFile(f);

@@ -1,9 +1,10 @@
 import { Check, Eye, EyeOff, KeyRound, Loader2, RefreshCw, Settings2, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { supportsServerFallback } from '@/ai/models';
 import { useModelCatalog } from '@/hooks/useModelCatalog';
 import { cn } from '@/lib/cn';
 import { relativeTime } from '@/lib/format';
+import { appVersion, autoUpdateCheck, canCheckUpdates, checkForUpdate, setAutoUpdateCheck } from '@/app/desktopUpdate';
 import { Button } from '@/components/ui/Button';
 import { Dialog } from '@/components/ui/Dialog';
 import { Label, Segmented, Switch, TextInput } from '@/components/ui/Field';
@@ -11,6 +12,51 @@ import { clearSession } from '@/state/persistence';
 import { useSettings } from '@/state/settingsStore';
 import { toast } from '@/state/toastStore';
 import { useUiStore } from '@/state/uiStore';
+
+/** Application de bureau : version, vérification au démarrage, recherche immédiate. */
+function UpdatesSection() {
+  const [version, setVersion] = useState<string | null>(null);
+  const [auto, setAuto] = useState(autoUpdateCheck);
+  const [checking, setChecking] = useState(false);
+  useEffect(() => {
+    void appVersion().then(setVersion);
+  }, []);
+  if (!canCheckUpdates()) return null;
+  return (
+    <section className="space-y-3">
+      <p className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-fg-subtle uppercase">
+        <RefreshCw className="size-3" /> Mises à jour
+      </p>
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-[12.5px] text-fg">
+          Version installée : <span className="font-semibold tabular-nums">{version ?? '—'}</span>
+        </p>
+        <Button
+          size="sm"
+          variant="secondary"
+          icon={checking ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
+          disabled={checking}
+          onClick={async () => {
+            setChecking(true);
+            await checkForUpdate(true);
+            setChecking(false);
+          }}
+        >
+          Rechercher maintenant
+        </Button>
+      </div>
+      <Switch
+        checked={auto}
+        onCheckedChange={(v) => {
+          setAuto(v);
+          setAutoUpdateCheck(v);
+        }}
+        label="Vérifier au démarrage"
+        description="Une fois par jour, l’application consulte la page des versions publiées (aucune donnée personnelle envoyée)."
+      />
+    </section>
+  );
+}
 
 export function SettingsDialog() {
   const open = useUiStore((s) => s.dialog === 'settings');
@@ -53,6 +99,8 @@ export function SettingsDialog() {
           </div>
           <Switch checked={s.autosave} onCheckedChange={s.setAutosave} label="Autosauvegarde de la session" description="Chaque modification est enregistrée dans le navigateur : rien n’est perdu en cas de fermeture." />
         </section>
+
+        <UpdatesSection />
 
         <section className="space-y-3">
           <p className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-fg-subtle uppercase">

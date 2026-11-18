@@ -92,5 +92,9 @@
     "type": "git",
     "url": "https://github.com/Milooze/alternance.git"
   },
-  "desktopName": "milooze-pdf.desktop"
+  "desktopName": "milooze-pdf.desktop",
+  "miloozeUpdate": {
+    "repo": "Milooze/alternance",
+    "tagPrefix": "milooze-pdf-v"
+  }
 }

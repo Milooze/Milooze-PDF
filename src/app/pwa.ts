@@ -85,6 +85,8 @@ export function initPwa(): void {
 
   // Fichiers ouverts avec l'application de bureau (explorateur, « Ouvrir avec »).
   const desktop = desktopBridge();
+  // Nouvelles versions (bureau) : vérification discrète, une fois par jour.
+  void import('./desktopUpdate').then((m) => m.scheduleUpdateCheck());
   desktop?.onOpenFile((f) => {
     if (useDocStore.getState().history && !window.confirm(`Ouvrir « ${f.name} » à la place du document actuel ?`)) return;
     void openFiles([new File([f.bytes as Uint8Array<ArrayBuffer>], f.name, { type: /\.pdf$/i.test(f.name) ? 'application/pdf' : 'application/json' })]);
