@@ -12,6 +12,7 @@ import { authorName } from './settingsStore';
 import { blankPage, cloneElement, createShape, createText, pageFromSource } from './factories';
 import { autoHeight } from './textOps';
 import type {
+  Bookmark,
   Branding,
   DocumentMetadata,
   DocumentModel,
@@ -52,7 +53,72 @@ const ELEMENT_NAMES: Record<PageElement['type'], string> = {
   image: 'image',
   shape: 'masque',
   measure: 'mesure',
+  link: 'lien',
 };
+
+/* ------------------------------------------------------------------ */
+/* Signets                                                             */
+/* ------------------------------------------------------------------ */
+
+type BookmarkDraft = Draft<Bookmark>;
+
+function bookmarkList(d: Draft<DocumentModel>): BookmarkDraft[] {
+  if (!d.bookmarks) d.bookmarks = [];
+  return d.bookmarks;
+}
+
+function findBookmark(list: BookmarkDraft[] | undefined, id: string): { list: BookmarkDraft[]; index: number } | null {
+  if (!list) return null;
+  const index = list.findIndex((b) => b.id === id);
+  if (index >= 0) return { list, index };
+  for (const b of list) {
+    const found = findBookmark(b.children, id);
+    if (found) return found;
+  }
+  return null;
+}
+
+/** Ajoute un signet de premier niveau, rangé dans l'ordre des pages. */
+export function addBookmark(pageId: string, title: string, top?: number): string {
+  const id = uid('bm_');
+  apply('Ajouter un signet', (d) => {
+    const list = bookmarkList(d);
+    const order = new Map(d.pages.map((p, i) => [p.id, i]));
+    const at = order.get(pageId) ?? 0;
+    const bm: Bookmark = { id, title: title.trim() || 'Sans titre', pageId, ...(top !== undefined ? { top } : {}) };
+    let pos = list.findIndex((b) => (order.get(b.pageId) ?? Infinity) > at || ((order.get(b.pageId) ?? -1) === at && (b.top ?? 0) > (top ?? 0)));
+    if (pos < 0) pos = list.length;
+    list.splice(pos, 0, bm);
+  });
+  return id;
+}
+
+export function renameBookmark(id: string, title: string): void {
+  const t = title.trim();
+  if (!t) return;
+  apply('Renommer le signet', (d) => {
+    const found = findBookmark(d.bookmarks, id);
+    if (found) found.list[found.index].title = t;
+  });
+}
+
+export function deleteBookmark(id: string): void {
+  apply('Supprimer le signet', (d) => {
+    const found = findBookmark(d.bookmarks, id);
+    if (!found) return;
+    // Les sous-signets remontent d'un niveau.
+    const [removed] = found.list.splice(found.index, 1);
+    if (removed.children?.length) found.list.splice(found.index, 0, ...removed.children);
+  });
+}
+
+/** Ajoute des signets repris d'un PDF (ouverture, insertion). */
+export function appendBookmarks(items: Bookmark[], label = 'Signets du PDF inséré'): void {
+  if (!items.length) return;
+  apply(label, (d) => {
+    bookmarkList(d).push(...(items as BookmarkDraft[]));
+  });
+}
 
 /** Règle l'échelle de mesure des pages (plans). */
 export function setPageScale(pageIds: string[], scale: PageScale | null): void {

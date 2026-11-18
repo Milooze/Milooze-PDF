@@ -1,6 +1,7 @@
 /**
  * Orchestration des ouvertures / fermetures de documents (UI + moteur + stores).
  */
+import { importedBookmarks, importInsertedBookmarks } from './bookmarkActions';
 import { PdfError, errorMessage } from '@/engine/errors';
 import { completeInspection, importPdfBytes } from '@/engine/importer';
 import { getPdfBytes, releaseAllPdfs, releasePdf } from '@/engine/pdfjs';
@@ -85,6 +86,9 @@ export async function openPdfBytes(bytes: Uint8Array, name: string): Promise<boo
     clearTextCache();
     useUiStore.getState().reset();
     const doc = documentFromSource(source);
+    // Plan du PDF repris en signets (modifiables, réécrits à l'export).
+    const bookmarks = await importedBookmarks(source.id, doc.pages);
+    if (bookmarks.length) doc.bookmarks = bookmarks;
     useDocStore.getState().load([source], doc);
     useUiStore.getState().setActivePage(doc.pages[0]?.id ?? null);
     inspectInBackground(source, bytes);
@@ -207,6 +211,7 @@ export async function insertPdfFile(file: File, atIndex: number): Promise<void> 
     const source = await importPdfBytes(bytes, file.name, { primary: false, prompt: requestPassword });
     useDocStore.getState().addSource(source);
     insertSourcePages(source, atIndex);
+    void importInsertedBookmarks(source.id, file.name);
     inspectInBackground(source, bytes);
     void saveSessionBytes(source.id, bytes).catch(() => undefined);
     toast.success(`${plural(source.pageCount, 'page insérée', 'pages insérées')}`, `Depuis « ${file.name} »`);

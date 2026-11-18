@@ -160,6 +160,17 @@ ou « Télécharger .xlsx » (nombres reconnus — « 1 248,00 » → 1248 —, 
 références gardés en texte, première ligne en titres figée). Pages scannées : après
 la reconnaissance du texte.
 
+**Signets et liens** — le plan du PDF (signets) est repris à l’ouverture, et à
+l’insertion d’un autre PDF (regroupé sous son nom) ; panneau « Signets » à côté des
+pages : aller à, ajouter sur la page affichée (titre proposé d’après son premier
+titre), renommer (double-clic), supprimer ; ils forment le sommaire cliquable du PDF
+exporté (pages retirées ignorées). Les liens du PDF d’origine survivent à l’export :
+un renvoi interne suit sa page même déplacée, et disparaît si elle n’est plus
+exportée (au lieu de dupliquer des pages orphelines). Outil **Lien** (W) : encadrer un
+texte ou cliquer sur une ligne — la cible est devinée (adresse web, courriel,
+« page 12 ») et se règle dans l’inspecteur (adresse ou page, « Tester ») ; l’inspecteur
+de page propose de **rendre cliquables toutes les adresses web** écrites dans le texte.
+
 **Relecture** — surlignage / soulignement / barré accrochés aux lignes, notes,
 tampons, dessin, signatures, images, masques ; pages (réorganisation, insertion,
 rotation, recadrage) ; image de marque (en-têtes, pieds, numérotation, filigrane).

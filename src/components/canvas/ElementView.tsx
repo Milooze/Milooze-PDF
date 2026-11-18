@@ -1,4 +1,4 @@
-import { MessageSquareText } from 'lucide-react';
+import { MessageSquareText, Link as LinkIcon } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { cssTopForBaseline, stampLayout } from '@/engine/branding';
 import { cssFontStack } from '@/engine/fonts';
@@ -9,7 +9,7 @@ import { canvasMeasurer, layoutText } from '@/engine/textLayout';
 import { useEnsureFonts, useFontVersion } from '@/hooks/useFontVersion';
 import { cloudPath } from '@/diff/revisions';
 import { DEFAULT_SCALE, MEASURE_LINE, MEASURE_TEXT, centroid, labelPlacement, measureLabel, measurePoints } from '@/engine/measure';
-import type { MeasureElement, PageElement, PageScale, Point, TextElement, TextStyle } from '@/state/types';
+import type { LinkElement, MeasureElement, PageElement, PageScale, Point, TextElement, TextStyle } from '@/state/types';
 
 export function textCss(style: TextStyle): React.CSSProperties {
   return {
@@ -211,11 +211,34 @@ const InkPaths = memo(function InkPaths({ el }: { el: Extract<PageElement, { typ
   );
 });
 
+/** Zone cliquable : visible à l'édition seulement (invisible dans le PDF exporté). */
+function LinkBody({ el }: { el: LinkElement }) {
+  const { rect } = el;
+  const label = el.target.kind === 'url' ? el.target.url.replace(/^(https?:\/\/|mailto:)/, '').replace(/\/$/, '') || 'Lien sans adresse' : 'Lien vers une page';
+  return (
+    <div
+      className="pointer-events-none absolute rounded-[2px]"
+      style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h, background: 'rgb(59 130 246 / 0.10)', outline: '0.75px dashed rgb(59 130 246 / 0.9)', outlineOffset: 0 }}
+      title={label}
+    >
+      <span
+        className="absolute flex items-center gap-[1px] rounded-[1.5px] bg-blue-500 font-sans font-semibold whitespace-nowrap text-white"
+        style={{ left: 0, bottom: '100%', fontSize: 4.5, lineHeight: '6px', padding: '0 1.5px', marginBottom: 0.5, maxWidth: Math.max(rect.w, 40), overflow: 'hidden', textOverflow: 'ellipsis' }}
+      >
+        <LinkIcon style={{ width: 4.5, height: 4.5 }} />
+        {label}
+      </span>
+    </div>
+  );
+}
+
 export const ElementView = memo(function ElementView({ el, hideText, scale }: { el: PageElement; hideText?: boolean; scale?: PageScale }) {
   const { rect } = el;
   switch (el.type) {
     case 'measure':
       return <MeasureBody el={el} scale={scale} />;
+    case 'link':
+      return <LinkBody el={el} />;
     case 'text':
       return <TextBody el={el} hidden={hideText} />;
     case 'markup':

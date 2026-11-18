@@ -1,27 +1,5 @@
-import {
-  CheckCircle2,
-  CircleDashed,
-  Copy,
-  Crop,
-  FileSpreadsheet,
-  FileText,
-  Ruler,
-  FilePlus2,
-  Highlighter,
-  ImageIcon,
-  MessageSquarePlus,
-  MessageSquareText,
-  PenLine,
-  RotateCcw,
-  RotateCw,
-  Sparkles,
-  Square,
-  Stamp,
-  Trash2,
-  TriangleAlert,
-  Type,
-} from 'lucide-react';
-import { useMemo, useState, type ReactNode } from 'react';
+import { CheckCircle2, CircleDashed, Copy, Crop, FileSpreadsheet, FileText, Ruler, FilePlus2, Highlighter, ImageIcon, MessageSquarePlus, MessageSquareText, PenLine, RotateCcw, RotateCw, Sparkles, Square, Stamp, Trash2, TriangleAlert, Type, Link2 } from 'lucide-react';
+import { useMemo, useState, type ReactNode, useEffect } from 'react';
 import { Button, IconButton } from '@/components/ui/Button';
 import { Label, NumberField, Segmented, TextArea } from '@/components/ui/Field';
 import { EmptyHint, Row, Section } from '@/components/ui/Section';
@@ -45,6 +23,7 @@ import { revisionStats } from '@/state/revisions';
 import { authorName, useSettings } from '@/state/settingsStore';
 import { toast } from '@/state/toastStore';
 import type { Margins, PageElement, PageModel, TextElement } from '@/state/types';
+import { linkUrls, unlinkedUrls } from '@/state/linkActions';
 import { useUiStore } from '@/state/uiStore';
 
 export function PageAiSection({ page }: { page: PageModel }) {
@@ -116,6 +95,7 @@ const ICONS: Record<PageElement['type'], ReactNode> = {
   image: <ImageIcon className="size-3.5" />,
   shape: <Square className="size-3.5" />,
   measure: <Ruler className="size-3.5" />,
+  link: <Link2 className="size-3.5" />,
 };
 
 function describe(el: PageElement): string {
@@ -126,9 +106,30 @@ function describe(el: PageElement): string {
       return el.text.trim().slice(0, 48) || '(note vide)';
     case 'stamp':
       return el.label;
+    case 'link':
+      return el.target.kind === 'url' ? el.target.url.replace(/^(https?:\/\/|mailto:)/, '') || 'Lien sans adresse' : 'Lien vers une page';
     default:
       return elementName(el);
   }
+}
+
+/** Adresses web écrites sur la page et pas encore cliquables : un bouton les relie toutes. */
+function UrlLinksButton({ page }: { page: PageModel }) {
+  const [count, setCount] = useState(0);
+  const links = page.elements.filter((e) => e.type === 'link').length;
+  useEffect(() => {
+    let alive = true;
+    void unlinkedUrls(page).then((u) => alive && setCount(u.length));
+    return () => {
+      alive = false;
+    };
+  }, [page, links]);
+  if (!count) return null;
+  return (
+    <Button size="sm" variant="subtle" icon={<Link2 className="size-3.5" />} onClick={() => void linkUrls([page.id])}>
+      Rendre {count} adresse{count > 1 ? 's' : ''} web cliquable{count > 1 ? 's' : ''}
+    </Button>
+  );
 }
 
 /**
@@ -354,6 +355,7 @@ export function PageInspector() {
 
       <Section title="Page">
         <OcrButton page={page} />
+        <UrlLinksButton page={page} />
         <Button size="sm" variant="subtle" icon={<FileSpreadsheet className="size-3.5" />} onClick={() => useUiStore.getState().setTablePick(true)} disabled={!page.source}>
           Exporter un tableau vers Excel
         </Button>

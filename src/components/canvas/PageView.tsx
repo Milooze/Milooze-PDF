@@ -5,6 +5,7 @@ import {
   baseToFinalRect,
   clampRectToBounds,
   croppedSize,
+  inflateRect,
   finalSize,
   finalToBasePoint,
   rectFromPoints,
@@ -22,13 +23,14 @@ import { cn } from '@/lib/cn';
 import { MOD_LABEL, isTypingTarget, modKey } from '@/lib/platform';
 import { copyText } from '@/state/clipboardActions';
 import { addElement, deleteElements, setElementRects, updateElement } from '@/state/commands';
-import { useDocStore } from '@/state/documentStore';
-import { createInk, createMarkup, createMeasure, createNote, createShape, createStamp, createText } from '@/state/factories';
+import { getDoc, useDocStore } from '@/state/documentStore';
+import { createInk, createLink, createMarkup, createMeasure, createNote, createShape, createStamp, createText } from '@/state/factories';
+import { guessLinkTarget } from '@/engine/links';
 import { authorName, useSettings } from '@/state/settingsStore';
 import { pushFollowingText } from '@/state/flowActions';
 import { autoHeight, textElementFromBlock, textOverflow } from '@/state/textOps';
 import { toast } from '@/state/toastStore';
-import type { Branding, DocumentModel, PageElement, PageModel, Point, Rect, TextElement } from '@/state/types';
+import type { Branding, DocumentModel, LinkTarget, PageElement, PageModel, Point, Rect, TextElement } from '@/state/types';
 import { useUiStore } from '@/state/uiStore';
 import { PageProposals } from '@/components/ai/PageProposals';
 import { BrandingLayer } from './BrandingLayer';
@@ -64,13 +66,14 @@ type Gesture =
   | { type: 'shape'; start: Point }
   | { type: 'measure'; start: Point; kind: 'distance' | 'area' }
   | { type: 'tablepick'; start: Point }
+  | { type: 'link'; start: Point }
   | { type: 'textbox'; start: Point }
   | { type: 'ink'; points: InkPoint[]; pointerId: number; live: LiveInk }
   | { type: 'erase'; ids: Set<string>; pointerId: number }
   | { type: 'pan'; x: number; y: number; left: number; top: number; scroller: HTMLElement };
 
 type Draft =
-  | { type: 'rect'; rect: Rect; style: 'marquee' | 'shape' | 'textbox' | 'table' }
+  | { type: 'rect'; rect: Rect; style: 'marquee' | 'shape' | 'textbox' | 'table' | 'link' }
   | { type: 'measure'; kind: 'distance' | 'area'; pts: Point[] }
   | { type: 'markup'; kind: 'highlight' | 'underline' | 'strike'; parts: Rect[] };
 
@@ -450,6 +453,10 @@ export const PageView = memo(function PageView({ page, pageIndex, total, scale, 
       gesture.current = { type: 'shape', start: p };
       return;
     }
+    if (tool === 'link') {
+      gesture.current = { type: 'link', start: clampPoint(p) };
+      return;
+    }
     if (tool === 'measure') {
       gesture.current = { type: 'measure', start: clampPoint(p), kind: toolOptions.measureKind };
       e.preventDefault();
@@ -530,6 +537,10 @@ export const PageView = memo(function PageView({ page, pageIndex, total, scale, 
       }
       case 'tablepick': {
         setDraft({ type: 'rect', rect: rectFromPoints(g.start, clampPoint(p)), style: 'table' });
+        break;
+      }
+      case 'link': {
+        setDraft({ type: 'rect', rect: rectFromPoints(g.start, clampPoint(p)), style: 'link' });
         break;
       }
       case 'markup': {
@@ -619,6 +630,31 @@ export const PageView = memo(function PageView({ page, pageIndex, total, scale, 
             },
           });
         }
+        break;
+      }
+      case 'link': {
+        // Clic : la ligne de texte sous le pointeur ; glisser : la zone encadrée.
+        const line = isClick(g.start) ? pageText?.lines.find((l) => p.x >= l.rect.x - 1 && p.x <= l.rect.x + l.rect.w + 1 && p.y >= l.rect.y - 1 && p.y <= l.rect.y + l.rect.h + 1) : null;
+        const r = line ? line.rect : isClick(g.start) ? null : rectFromPoints(g.start, p);
+        if (!r || r.w < 3 || r.h < 3) {
+          toast.info('Lien', 'Encadrez le texte à rendre cliquable (adresse web, renvoi « page 12 »…), ou cliquez sur une ligne de texte.');
+          return;
+        }
+        const inside = pageText ? pageText.fragments.filter((f) => {
+          const cx = f.x + f.w / 2;
+          const cy = f.top + f.h / 2;
+          return cx >= r.x && cx <= r.x + r.w && cy >= r.y && cy <= r.y + r.h;
+        }) : [];
+        const covered = inside.sort((a, b) => a.top - b.top || a.x - b.x).map((f) => f.str).join(' ');
+        const guess = guessLinkTarget(covered);
+        const pages = getDoc()?.pages ?? [];
+        const target: LinkTarget =
+          guess && 'url' in guess ? { kind: 'url', url: guess.url } : guess && pages[guess.pageNumber - 1] ? { kind: 'page', pageId: pages[guess.pageNumber - 1].id } : { kind: 'url', url: '' };
+        const link = createLink(clampRectToBounds(inflateRect(r, 1, 1), page.width, page.height), author, target);
+        addElement(page.id, link, 'Ajouter un lien');
+        ui.setTool('select');
+        ui.setRightOpen(true);
+        if (guess) toast.success('Lien créé', 'url' in guess ? guess.url.replace(/^(https?:\/\/|mailto:)/, '') : `Vers la page ${guess.pageNumber}`);
         break;
       }
       case 'shape': {
@@ -756,6 +792,8 @@ export const PageView = memo(function PageView({ page, pageIndex, total, scale, 
       case 'shape':
       case 'measure':
         return 'crosshair';
+      case 'link':
+        return hover?.kind === 'block' ? 'pointer' : 'crosshair';
       default:
         return 'default';
     }
@@ -926,8 +964,8 @@ export const PageView = memo(function PageView({ page, pageIndex, total, scale, 
                   top: draft.rect.y,
                   width: draft.rect.w,
                   height: draft.rect.h,
-                  outline: `${draft.style === 'table' ? 2 * px : px}px ${draft.style === 'shape' ? 'solid' : 'dashed'} ${draft.style === 'table' ? '#059669' : '#6366F1'}`,
-                  background: draft.style === 'marquee' ? 'rgb(99 102 241 / 0.08)' : draft.style === 'shape' ? 'rgb(255 255 255 / 0.85)' : draft.style === 'table' ? 'rgb(16 185 129 / 0.08)' : 'transparent',
+                  outline: `${draft.style === 'table' ? 2 * px : px}px ${draft.style === 'shape' ? 'solid' : 'dashed'} ${draft.style === 'table' ? '#059669' : draft.style === 'link' ? '#3B82F6' : '#6366F1'}`,
+                  background: draft.style === 'marquee' ? 'rgb(99 102 241 / 0.08)' : draft.style === 'shape' ? 'rgb(255 255 255 / 0.85)' : draft.style === 'table' ? 'rgb(16 185 129 / 0.08)' : draft.style === 'link' ? 'rgb(59 130 246 / 0.10)' : 'transparent',
                 }}
               />
             )}

@@ -1,26 +1,4 @@
-import {
-  AlertTriangle,
-  AlignCenter,
-  AlignLeft,
-  AlignRight,
-  ArrowDownToLine,
-  ArrowUpToLine,
-  Bold,
-  Copy,
-  Eye,
-  EyeOff,
-  History,
-  Italic,
-  Lock,
-  Maximize2,
-  PenLine,
-  RotateCcw,
-  ShieldCheck,
-  Sparkles,
-  Trash2,
-  Unlock,
-  WandSparkles,
-} from 'lucide-react';
+import { AlertTriangle, AlignCenter, AlignLeft, AlignRight, ArrowDownToLine, ArrowUpToLine, Bold, Copy, Eye, EyeOff, History, Italic, Lock, Maximize2, PenLine, RotateCcw, ShieldCheck, Sparkles, Trash2, Unlock, WandSparkles, ExternalLink } from 'lucide-react';
 import type { Draft } from 'immer';
 import type { ReactNode } from 'react';
 import { InlineDiff } from '@/components/diff/InlineDiff';
@@ -55,6 +33,7 @@ import type {
   StampPreset,
   TextElement,
   TextStyle,
+  LinkElement,
 } from '@/state/types';
 import { useUiStore } from '@/state/uiStore';
 import { useFontVersion } from '@/hooks/useFontVersion';
@@ -648,6 +627,71 @@ function ShapeInspector({ el }: { el: ShapeElement }) {
   );
 }
 
+/** Lien : adresse web (ou courriel) ou page du document ; invisible dans le PDF, cliquable. */
+function LinkInspector({ el }: { el: LinkElement }) {
+  const pages = useDocStore((s) => s.history?.present.pages ?? []);
+  const target = el.target;
+  const pageIndex = target.kind === 'page' ? pages.findIndex((p) => p.id === target.pageId) : -1;
+  const open = () => {
+    if (target.kind === 'url') {
+      if (target.url) window.open(target.url, '_blank', 'noopener,noreferrer');
+    } else if (pageIndex >= 0) useUiStore.getState().scrollToPage(target.pageId);
+  };
+  return (
+    <Section title="Lien">
+      <Segmented
+        value={target.kind}
+        onChange={(k) =>
+          upd(el, 'Type de lien', (d) => void (d.target = k === 'url' ? { kind: 'url', url: '' } : { kind: 'page', pageId: pages[0]?.id ?? '' }), false)
+        }
+        options={[
+          { value: 'url' as const, label: 'Adresse web' },
+          { value: 'page' as const, label: 'Page du document' },
+        ]}
+      />
+      {target.kind === 'url' ? (
+        <div>
+          <Label>Adresse</Label>
+          <TextInput
+            key={el.id}
+            autoFocus={!target.url}
+            defaultValue={target.url}
+            placeholder="https://… ou nom@exemple.fr"
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+            }}
+            onBlur={(e) => {
+              const raw = e.target.value.trim();
+              const url = !raw ? '' : /^[\w.+-]+@[\w-]+(\.[\w-]+)+$/.test(raw) ? `mailto:${raw}` : /^(https?:|mailto:|tel:)/i.test(raw) ? raw : `https://${raw}`;
+              if (url !== target.url) upd(el, 'Adresse du lien', (d) => void (d.target = { kind: 'url', url }), false);
+            }}
+          />
+        </div>
+      ) : (
+        <div>
+          <Label hint={`sur ${pages.length}`}>Page</Label>
+          <NumberField
+            value={pageIndex + 1}
+            min={1}
+            max={pages.length}
+            step={1}
+            precision={0}
+            onChange={(v) => {
+              const p = pages[Math.round(v) - 1];
+              if (p) upd(el, 'Page du lien', (d) => void (d.target = { kind: 'page', pageId: p.id }), false);
+            }}
+          />
+        </div>
+      )}
+      <Button size="sm" variant="secondary" icon={<ExternalLink className="size-3.5" />} disabled={target.kind === 'url' ? !target.url : pageIndex < 0} onClick={open}>
+        {target.kind === 'url' ? 'Ouvrir le lien' : 'Aller à la page'}
+      </Button>
+      <p className="text-[11px] leading-snug text-fg-subtle">Invisible dans le PDF exporté : un clic sur la zone ouvre la cible dans tout lecteur PDF.</p>
+    </Section>
+  );
+}
+
 const TITLES: Record<PageElement['type'], { title: string; icon: ReactNode }> = {
   text: { title: 'Bloc de texte', icon: null },
   markup: { title: 'Annotation', icon: null },
@@ -657,6 +701,7 @@ const TITLES: Record<PageElement['type'], { title: string; icon: ReactNode }> = 
   image: { title: 'Image', icon: null },
   shape: { title: 'Masque', icon: null },
   measure: { title: 'Mesure', icon: null },
+  link: { title: 'Lien', icon: null },
 };
 
 export function ElementInspector({ ids }: { ids: string[] }) {
@@ -725,6 +770,7 @@ export function ElementInspector({ ids }: { ids: string[] }) {
       {el.type === 'image' && <ImageInspector el={el} />}
       {el.type === 'shape' && <ShapeInspector el={el} />}
       {el.type === 'measure' && <MeasureInspector el={el} page={page} />}
+      {el.type === 'link' && <LinkInspector el={el} />}
       <GeometrySection el={el} page={page} />
     </div>
   );

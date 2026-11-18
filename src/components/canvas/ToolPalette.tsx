@@ -1,20 +1,5 @@
 import { motion } from 'framer-motion';
-import {
-  ChevronUp,
-  Hand,
-  Highlighter,
-  ImagePlus,
-  MessageSquarePlus,
-  MousePointer2,
-  PenLine,
-  Ruler,
-  Signature,
-  Square,
-  Stamp,
-  Strikethrough,
-  Type,
-  Underline,
-} from 'lucide-react';
+import { ChevronUp, Hand, Highlighter, ImagePlus, MessageSquarePlus, MousePointer2, PenLine, Ruler, Signature, Square, Stamp, Strikethrough, Type, Underline, Link2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { ColorDot } from '@/components/ui/ColorDot';
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from '@/components/ui/Menu';
@@ -42,6 +27,7 @@ const GROUPS: ToolDef[][] = [
     { id: 'text', label: 'Texte : modifier ou ajouter', shortcut: 'T', icon: <Type className="size-4" /> },
     { id: 'shape', label: 'Masque (cacher une zone)', shortcut: 'M', icon: <Square className="size-4" /> },
     { id: 'measure', label: 'Mesurer (distance, surface)', shortcut: 'K', icon: <Ruler className="size-4" /> },
+    { id: 'link', label: 'Lien : encadrer un texte (adresse web, renvoi à une page)', shortcut: 'W', icon: <Link2 className="size-4" /> },
   ],
   [
     { id: 'highlight', label: 'Surligner', shortcut: 'L', icon: <Highlighter className="size-4" /> },

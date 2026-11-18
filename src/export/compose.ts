@@ -52,6 +52,7 @@ import {
 } from '@/engine/geometry';
 import { inkPaths } from '@/engine/ink';
 import { attachAnnotationPages, detachAnnotationPages, fillForm, rebuildAcroForm, valuesForSource } from '@/engine/forms';
+import { addLinkAnnotation, attachInternalLinks, detachInternalLinks, writeOutline, type OutlineNode } from '@/engine/links';
 import { getPdfBytes } from '@/engine/pdfjs';
 import { runStyles } from '@/engine/richText';
 import { renderPage } from '@/engine/render';
@@ -59,7 +60,7 @@ import { extractPageText } from '@/engine/text';
 import { canvasMeasurer, layoutText } from '@/engine/textLayout';
 import { hexToUnit } from '@/lib/color';
 import { dataUrlToBytes } from '@/lib/download';
-import type { DocumentModel, ExportSettings, MeasureElement, NoteElement, PageElement, PageModel, PageScale, Point, Rotation, SourceDoc, TextStyle } from '@/state/types';
+import type { Bookmark, DocumentModel, ExportSettings, MeasureElement, NoteElement, PageElement, PageModel, PageScale, Point, Rotation, SourceDoc, TextStyle } from '@/state/types';
 import { DEFAULT_SCALE, MEASURE_LINE, MEASURE_TEXT, centroid, labelPlacement, measureLabel, measurePoints } from '@/engine/measure';
 import { recompressImages, type CompressionStats } from './compress';
 import { PdfTextWriter, type FontSpec } from './fontWriter';
@@ -408,9 +409,19 @@ function includeElement(el: PageElement, s: ExportSettings, nativeNotes: boolean
       return el.signature || s.includeMarkup;
     case 'stamp':
       return s.includeStamps;
+    case 'link':
+      // Annotation /Link ajoutée après la composition, pas un dessin.
+      return false;
     default:
       return true;
   }
+}
+
+/** Rectangle d'un élément (espace d'affichage d'origine) en espace utilisateur PDF. */
+function userRect(m: Matrix, H: number, r: { x: number; y: number; w: number; h: number }): [number, number, number, number] {
+  const a = applyMatrix(m, { x: r.x, y: H - r.y - r.h });
+  const b = applyMatrix(m, { x: r.x + r.w, y: H - r.y });
+  return [Math.min(a.x, b.x), Math.min(a.y, b.y), Math.max(a.x, b.x), Math.max(a.y, b.y)];
 }
 
 /** Note de révision exportée comme annotation PDF native (avec apparence). */
@@ -562,8 +573,12 @@ export async function composePdf(model: DocumentModel, sources: Record<string, S
     const fill = fillForm(srcDoc, values, { flatten: flattenForms });
     if (fill.problems.length) warnings.push(`Formulaire : ${fill.problems.slice(0, 3).join(' ; ')}${fill.problems.length > 3 ? '…' : ''}`);
   }
-  // Annotations détachées de leur page avant copie (sinon chaque page serait dupliquée).
-  for (const srcDoc of loaded.values()) detachAnnotationPages(srcDoc);
+  // Annotations détachées de leur page avant copie (sinon chaque page serait dupliquée),
+  // liens internes réduits à des marques (page cible rattachée après la composition).
+  for (const [id, srcDoc] of loaded) {
+    detachAnnotationPages(srcDoc);
+    detachInternalLinks(srcDoc, id);
+  }
 
   // 2. Caviardage : les glyphes sous les masques sont effacés du flux ; si une
   //    zone recouvre une image ou un tracé, la page est recomposée en image.
@@ -679,6 +694,8 @@ export async function composePdf(model: DocumentModel, sources: Record<string, S
 
   // 5. Composition.
   const outPages: PDFPage[] = [];
+  /** Par page du modèle : matrice affichage → utilisateur et rotation d'origine (liens, signets). */
+  const pageGeo: { m: Matrix; base: number }[] = [];
   let rasterized = 0;
   let nativeEdits = 0;
   let coverFallbacks = 0;
@@ -731,6 +748,7 @@ export async function composePdf(model: DocumentModel, sources: Record<string, S
 
     const ctx: DrawCtx = { doc: out, page: pdfPage, H: pm.height, writer, nativeErased, pageScale: pm.scale };
     const m = displayToUserMatrix(geo.base, geo.view);
+    pageGeo.push({ m, base: geo.base });
 
     // Couche OCR invisible.
     const words = ocrWords.get(i);
@@ -785,6 +803,38 @@ export async function composePdf(model: DocumentModel, sources: Record<string, S
   // Annotations rattachées à leurs pages ; champs de formulaire à nouveau remplissables.
   attachAnnotationPages(out, outPages);
   if (!flattenForms) rebuildAcroForm(out, outPages, [...loaded.values()]);
+
+  // Liens du PDF d'origine : vers la page exportée qui copie leur cible (sinon retirés).
+  const pageIndexById = new Map(model.pages.map((p, i) => [p.id, i]));
+  const links = attachInternalLinks(out, outPages, (sourceId, index) => {
+    const i = model.pages.findIndex((p) => p.source?.sourceId === sourceId && p.source.index === index);
+    return i >= 0 ? outPages[i].ref : null;
+  });
+  if (links.dropped) warnings.push(`${links.dropped} lien(s) interne(s) retiré(s) : leur page cible n’est pas exportée.`);
+  // Liens ajoutés.
+  model.pages.forEach((pm, i) => {
+    for (const el of pm.elements) {
+      if (el.type !== 'link') continue;
+      const rect = userRect(pageGeo[i].m, pm.height, el.rect);
+      if (el.target.kind === 'url') {
+        if (el.target.url) addLinkAnnotation(out, outPages[i], rect, { url: el.target.url });
+      } else {
+        const t = pageIndexById.get(el.target.pageId);
+        if (t !== undefined) addLinkAnnotation(out, outPages[t], rect, { page: outPages[t].ref });
+      }
+    }
+  });
+  // Signets : plan du document (pages non exportées ignorées, leurs sous-signets remontent).
+  const outline = (items: Bookmark[]): OutlineNode[] =>
+    items.flatMap((b) => {
+      const i = pageIndexById.get(b.pageId);
+      const children = outline(b.children ?? []);
+      if (i === undefined) return children;
+      const g = pageGeo[i];
+      const top = b.top !== undefined && g.base === 0 ? applyMatrix(g.m, { x: 0, y: model.pages[i].height - b.top }).y : undefined;
+      return [{ title: b.title, page: outPages[i].ref, top, children }];
+    });
+  writeOutline(out, outline(model.bookmarks ?? []));
 
   if (writer.missing.size) {
     warnings.push(`Caractères absents des polices, remplacés par « ? » : ${[...writer.missing].slice(0, 6).join(', ')}${writer.missing.size > 6 ? '…' : ''}`);

@@ -14,7 +14,8 @@ export type ToolId =
   | 'signature'
   | 'shape'
   | 'image'
-  | 'measure';
+  | 'measure'
+  | 'link';
 
 export type ViewMode = 'page' | 'grid';
 export type FitMode = 'none' | 'width' | 'page';

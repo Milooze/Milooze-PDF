@@ -241,6 +241,15 @@ export interface MeasureElement extends ElementBase {
   color: string;
 }
 
+/** Cible d'un lien : adresse web (ou courriel) ou page du document. */
+export type LinkTarget = { kind: 'url'; url: string } | { kind: 'page'; pageId: string };
+
+/** Zone cliquable (annotation /Link à l'export). */
+export interface LinkElement extends ElementBase {
+  type: 'link';
+  target: LinkTarget;
+}
+
 export type PageElement =
   | TextElement
   | MarkupElement
@@ -249,7 +258,8 @@ export type PageElement =
   | InkElement
   | ImageElement
   | ShapeElement
-  | MeasureElement;
+  | MeasureElement
+  | LinkElement;
 
 export type ElementType = PageElement['type'];
 
@@ -326,6 +336,17 @@ export interface DocumentModel {
   metadata: DocumentMetadata;
   /** Champs de formulaire remplis (clé : `source::nom complet du champ`). */
   formValues?: Record<string, FormFieldValue>;
+  /** Signets (plan du document), repris du PDF source puis modifiables. */
+  bookmarks?: Bookmark[];
+}
+
+export interface Bookmark {
+  id: string;
+  title: string;
+  pageId: string;
+  /** Position dans la page (points depuis le haut) ; absente : page entière. */
+  top?: number;
+  children?: Bookmark[];
 }
 
 /* ------------------------------------------------------------------ */

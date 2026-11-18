@@ -2,6 +2,8 @@
  * Actions de l'application, partagées par la palette de commandes et les
  * raccourcis clavier.
  */
+import { addBookmarkForPage } from '@/state/bookmarkActions';
+import { linkUrls } from '@/state/linkActions';
 import { activateTool } from '@/components/canvas/ToolPalette';
 import { compareWithRevision } from '@/state/revisionStore';
 import { TEMPLATES, deleteElements, duplicateElements, rotatePages, setPageStatus } from '@/state/commands';
@@ -52,6 +54,7 @@ const TOOL_ACTIONS: [ToolId, string, string][] = [
   ['signature', 'Signer le document', 'G'],
   ['image', 'Insérer une image', 'I'],
   ['measure', 'Mesurer (distance, surface)', 'K'],
+  ['link', 'Lien (adresse web ou page)', 'W'],
 ];
 
 export function getActions(): AppAction[] {
@@ -79,6 +82,25 @@ export function getActions(): AppAction[] {
       needsDoc: true,
       keywords: 'tableau excel xlsx tableur nomenclature csv extraire',
       run: () => ui().setTablePick(true),
+    },
+    {
+      id: 'link-urls',
+      label: 'Rendre les adresses web cliquables (tout le document)',
+      group: 'Édition',
+      needsDoc: true,
+      keywords: 'lien url hyperlien web courriel mail cliquable',
+      run: () => void linkUrls(),
+    },
+    {
+      id: 'bookmark-here',
+      label: 'Ajouter un signet sur cette page',
+      group: 'Édition',
+      needsDoc: true,
+      keywords: 'signet sommaire plan marque-page bookmark',
+      run: () => {
+        const id = activeId() ?? getDoc()?.pages[0]?.id;
+        if (id) void addBookmarkForPage(id).then((b) => b && toast.success('Signet ajouté', 'Renommez-le dans le panneau Signets (à gauche).'));
+      },
     },
     {
       id: 'compare-revision',

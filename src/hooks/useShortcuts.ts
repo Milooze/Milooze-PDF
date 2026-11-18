@@ -26,6 +26,7 @@ const TOOL_KEYS: Record<string, ToolId> = {
   g: 'signature',
   i: 'image',
   k: 'measure',
+  w: 'link',
 };
 
 /** Raccourcis clavier globaux de l'espace de travail. */

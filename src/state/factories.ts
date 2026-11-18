@@ -1,27 +1,7 @@
 import { uid } from '@/lib/id';
 import { stripExtension } from '@/lib/format';
 import { measureFrame } from '@/engine/measure';
-import type {
-  Branding,
-  DocumentModel,
-  ImageElement,
-  InkElement,
-  InkStroke,
-  Margins,
-  MarkupElement,
-  MarkupKind,
-  MeasureElement,
-  NoteElement,
-  PageModel,
-  Point,
-  Rect,
-  ShapeElement,
-  SourceDoc,
-  StampElement,
-  StampPreset,
-  TextElement,
-  TextStyle,
-} from './types';
+import type { Branding, DocumentModel, ImageElement, InkElement, InkStroke, Margins, MarkupElement, MarkupKind, MeasureElement, NoteElement, PageModel, Point, Rect, ShapeElement, SourceDoc, StampElement, StampPreset, TextElement, TextStyle, LinkElement, LinkTarget } from './types';
 
 export const A4: { width: number; height: number } = { width: 595.28, height: 841.89 };
 export const LETTER: { width: number; height: number } = { width: 612, height: 792 };
@@ -247,6 +227,11 @@ export function createImage(
 export function createMeasure(kind: MeasureElement['kind'], pts: Point[], author: string, color = '#E11D48'): MeasureElement {
   const { rect, points } = measureFrame(pts);
   return { ...base(rect, author), type: 'measure', kind, points, color };
+}
+
+/** Zone cliquable vers une adresse web ou une page. */
+export function createLink(rect: Rect, author: string, target: LinkTarget): LinkElement {
+  return { ...base(rect, author), type: 'link', target };
 }
 
 export function createShape(rect: Rect, author: string, fill = '#FFFFFF', stroke: string | null = null): ShapeElement {
