@@ -23,6 +23,8 @@ export interface OpenOptions {
   fileName: string;
   password?: string;
   prompt?: PasswordPrompt;
+  /** Garde les polices converties par pdf.js (réutilisation des polices Type 1 / CFF). */
+  fontExtraProperties?: boolean;
 }
 
 /** Ouvre des octets PDF avec pdf.js. Les octets sont copiés (pdf.js transfère le buffer au worker). */
@@ -41,6 +43,7 @@ export async function openWithPdfjs(
     iccUrl: assetUrl('./pdfjs/iccs/'),
     enableXfa: false,
     stopAtErrors: false,
+    fontExtraProperties: opts.fontExtraProperties === true,
   });
   let cancelled = false;
   let usedPassword = opts.password;

@@ -520,6 +520,10 @@ export interface RebuildOptions {
   /** Angle d'italique (degrés, négatif vers la droite). */
   italicAngle?: number;
   fixedPitch?: boolean;
+  /** Ignorer la table OS/2 existante (police convertie dont la graisse n'est pas fiable). */
+  rebuildOs2?: boolean;
+  /** Compléter avec la cmap de la police (non : police convertie par pdf.js, cmap en zone privée). */
+  mergeFontCmap?: boolean;
 }
 
 export interface RebuiltFont {
@@ -564,7 +568,7 @@ export function rebuildFont(bytes: Uint8Array, o: RebuildOptions): RebuiltFont |
   const original = readCmap(t.get('cmap'));
   const unicodeToGid = new Map<number, number>();
   for (const [u, g] of o.unicodeToGid) if (g > 0 && g < numGlyphs) unicodeToGid.set(u, g);
-  for (const [u, g] of original.unicode) if (g > 0 && g < numGlyphs && !unicodeToGid.has(u)) unicodeToGid.set(u, g);
+  if (o.mergeFontCmap !== false) for (const [u, g] of original.unicode) if (g > 0 && g < numGlyphs && !unicodeToGid.has(u)) unicodeToGid.set(u, g);
   if (!unicodeToGid.size) return null;
 
   const tables = new Map<string, Uint8Array>();
@@ -578,7 +582,7 @@ export function rebuildFont(bytes: Uint8Array, o: RebuildOptions): RebuiltFont |
     n++;
   }
   const existingOs2 = t.get('OS/2');
-  const os2Ok = existingOs2 && existingOs2.length >= 78 && new DataView(existingOs2.buffer, existingOs2.byteOffset, existingOs2.byteLength).getUint16(0) <= 5;
+  const os2Ok = !o.rebuildOs2 && existingOs2 && existingOs2.length >= 78 && new DataView(existingOs2.buffer, existingOs2.byteOffset, existingOs2.byteLength).getUint16(0) <= 5;
   tables.set(
     'OS/2',
     os2Ok

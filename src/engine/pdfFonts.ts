@@ -9,18 +9,23 @@
  * police est recomposée en sfnt chargeable (voir `typo/sfnt.ts`) et
  * enregistrée comme famille dynamique `pdf:<source>:<objet>:<repli>`.
  *
+ * Les polices Type 1 (pdfLaTeX, LibreOffice) et CFF nues (« Type1C »,
+ * « CIDFontType0C » : InDesign, Illustrator, LuaLaTeX) passent par la
+ * conversion OpenType que pdf.js fait déjà pour les afficher (voir
+ * `extractConvertedFont` et `pdfjsFonts.ts`).
+ *
  * Les sous-ensembles ne contiennent que les glyphes utilisés par le document :
  * un caractère saisi qui en est absent est composé dans la famille de repli
  * (métriquement la plus proche), caractère par caractère (voir
  * `fontCoverage.ts`).
  */
 import { Encodings } from '@pdf-lib/standard-fonts';
-import { PDFArray, PDFDict, PDFName, PDFNumber, PDFRef, PDFStream, type PDFContext, type PDFObject } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFName, PDFNumber, PDFRef, PDFStream, type PDFContext, type PDFDocument, type PDFObject } from 'pdf-lib';
 import type { BuiltinFontFamilyId, FontWeight, PdfFontFamilyId } from '@/state/types';
 import { decodeStream } from './content/pageContent';
 import { isPdfFamily, parsePdfFamilyId, registerEmbeddedFamily, type EmbeddedFamily } from './fonts';
 import { loadSourceDoc } from './sourceDoc';
-import { parseSfnt, readCmap, readHead, rebuildFont } from './typo/sfnt';
+import { parseSfnt, readCmap, readHead, readNumGlyphs, rebuildFont } from './typo/sfnt';
 
 /* ------------------------------------------------------------------ */
 /* Lecture pdf-lib                                                     */
@@ -231,8 +236,8 @@ function weightFromName(name: string): FontWeight | null {
 
 /**
  * Extrait et recompose la police incorporée d'un dictionnaire de police.
- * Renvoie null si le programme est absent, d'un format non géré (Type1, CFF nu,
- * Type3) ou inexploitable.
+ * Renvoie null si le programme est absent, d'un format que seul pdf.js sait
+ * lire (Type 1, CFF nu : voir `extractConvertedFont`), Type 3 ou inexploitable.
  */
 export function extractEmbeddedFont(ctx: PDFContext, font: PDFDict): ExtractedFont | null {
   const subtype = nameOf(ctx, font.get(PDFName.of('Subtype'))) ?? '';
@@ -344,11 +349,34 @@ export function extractEmbeddedFont(ctx: PDFContext, font: PDFDict): ExtractedFo
   const mapped = unicodeToGid.size;
   if (!mapped && !cmap.unicode.size) return null;
 
-  // Style : nom, descripteur, tables de la police.
-  const head = readHead(sfnt.tables.get('head'));
-  const os2 = sfnt.tables.get('OS/2');
+  const style = fontStyle(ctx, baseFont, descriptor, sfnt.tables, true);
+  const rebuilt = rebuildFont(raw, { unicodeToGid, family: style.label, psName: style.psName, weightClass: style.weight, italic: style.italic, italicAngle: style.italicAngle, fixedPitch: style.mono });
+  if (!rebuilt) return null;
+  const { label, weight, italic, serif, mono } = style;
+  return { label, bytes: rebuilt.bytes, weight, italic, serif, mono, cff: rebuilt.cff, unicodeToGid: rebuilt.unicodeToGid, mapped };
+}
+
+interface FontStyle {
+  label: string;
+  psName: string;
+  weight: FontWeight;
+  italic: boolean;
+  italicAngle: number;
+  serif: boolean;
+  mono: boolean;
+}
+
+/**
+ * Nom et style d'une police incorporée : nom de la police, BaseFont,
+ * descripteur et, quand elles viennent du document (`trustTables`), les
+ * tables head / OS/2 du programme.
+ */
+function fontStyle(ctx: PDFContext, baseFont: string, descriptor: PDFDict, tables: Map<string, Uint8Array>, trustTables: boolean): FontStyle {
+  const flags = numberOf(ctx, descriptor.get(PDFName.of('Flags'))) ?? 0;
+  const head = trustTables ? readHead(tables.get('head')) : null;
+  const os2 = trustTables ? tables.get('OS/2') : undefined;
   const os2View = os2 && os2.length >= 64 ? new DataView(os2.buffer, os2.byteOffset, os2.byteLength) : null;
-  const familyName = readFamilyName(sfnt.tables.get('name'));
+  const familyName = readFamilyName(tables.get('name'));
   const label = familyName && !MEANINGLESS.test(familyName) ? familyName : cleanBaseFont(baseFont) && !MEANINGLESS.test(cleanBaseFont(baseFont)) ? cleanBaseFont(baseFont) : 'Police incorporée';
   const italicAngle = numberOf(ctx, descriptor.get(PDFName.of('ItalicAngle'))) ?? 0;
   const italic =
@@ -364,13 +392,161 @@ export function extractEmbeddedFont(ctx: PDFContext, font: PDFDict): ExtractedFo
   }
   if (weight === null && (((head?.macStyle ?? 0) & 1) !== 0 || (flags & 262144) !== 0)) weight = 700;
   if (weight === null) weight = 400;
-  const mono = (flags & 1) !== 0;
-  const serif = (flags & 2) !== 0;
   const psName = (label.replace(/[^A-Za-z0-9]/g, '') || 'EmbeddedFont').slice(0, 40);
+  return { label, psName, weight, italic, italicAngle, serif: (flags & 2) !== 0, mono: (flags & 1) !== 0 };
+}
 
-  const rebuilt = rebuildFont(raw, { unicodeToGid, family: label, psName, weightClass: weight, italic, italicAngle, fixedPitch: mono });
+/* ------------------------------------------------------------------ */
+/* Polices converties par pdf.js (Type 1, CFF nus)                     */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Programme de police converti en OpenType par pdf.js pour l'affichage
+ * (Type 1 de pdfLaTeX ou LibreOffice, CFF nus « Type1C » / « CIDFontType0C »
+ * d'InDesign, Illustrator, LuaLaTeX…), avec la correspondance code → caractère
+ * de la police convertie.
+ */
+export interface ConvertedProgram {
+  data: Uint8Array;
+  /** Code (ou CID) → caractère dans la `cmap` de la police convertie (Map chez pdf.js). */
+  toFontChar: Map<number, number> | ArrayLike<number> | Record<number, number>;
+  /** Encodage interne (noms de glyphes) des polices simples sans /Encoding. */
+  defaultEncoding?: ArrayLike<string | undefined>;
+}
+
+function fontParts(ctx: PDFContext, font: PDFDict): { subtype: string; baseFont: string; descriptor?: PDFDict; cidFont?: PDFDict } {
+  const subtype = nameOf(ctx, font.get(PDFName.of('Subtype'))) ?? '';
+  const baseFont = nameOf(ctx, font.get(PDFName.of('BaseFont'))) ?? '';
+  if (subtype === 'Type0') {
+    const descendants = lookup(ctx, font.get(PDFName.of('DescendantFonts')));
+    const cidFont = descendants instanceof PDFArray ? dictOf(ctx, descendants.get(0)) : undefined;
+    return { subtype, baseFont, cidFont, descriptor: cidFont ? dictOf(ctx, cidFont.get(PDFName.of('FontDescriptor'))) : undefined };
+  }
+  return { subtype, baseFont, descriptor: dictOf(ctx, font.get(PDFName.of('FontDescriptor'))) };
+}
+
+/** La police a-t-elle un programme incorporé (hors Type 3) ? */
+export function hasEmbeddedProgram(ctx: PDFContext, font: PDFDict): boolean {
+  const { subtype, descriptor } = fontParts(ctx, font);
+  if (subtype === 'Type3' || !descriptor) return false;
+  return ['FontFile', 'FontFile2', 'FontFile3'].some((k) => !!streamOf(ctx, descriptor.get(PDFName.of(k))));
+}
+
+/** Ressemblance entre le nom d'une police vue par pdf.js et le BaseFont du PDF (0 : autre police). */
+export function fontNameScore(pdfjsName: string | undefined, baseFont: string): number {
+  if (!pdfjsName || !baseFont) return 0;
+  const norm = (n: string) => n.replace(/^[A-Z]{6}\+/, '').replace(/-Identity-[HV]$/, '').toLowerCase();
+  if (pdfjsName === baseFont) return 3;
+  if (norm(pdfjsName) === norm(baseFont)) return 2;
+  return norm(pdfjsName).includes(norm(baseFont)) || norm(baseFont).includes(norm(pdfjsName)) ? 1 : 0;
+}
+
+/**
+ * Recompose une police Type 1 / CFF à partir de sa conversion OpenType par
+ * pdf.js : Unicode → code (ToUnicode, encodage) → caractère de la police
+ * convertie → glyphe.
+ */
+export function extractConvertedFont(ctx: PDFContext, font: PDFDict, program: ConvertedProgram): ExtractedFont | null {
+  const { subtype, baseFont, descriptor, cidFont } = fontParts(ctx, font);
+  if (subtype === 'Type3' || !descriptor) return null;
+  const sfnt = parseSfnt(program.data);
+  if (!sfnt) return null;
+  const cmap = readCmap(sfnt.tables.get('cmap'));
+  const glyphOf = (fc: number) => cmap.unicode.get(fc) ?? cmap.symbol.get(fc) ?? cmap.mac.get(fc) ?? 0;
+  const explicit = (code: number): number | undefined => {
+    const m = program.toFontChar;
+    const v = m instanceof Map ? m.get(code) : (m as Record<number, number | undefined>)[code];
+    return typeof v === 'number' ? v : undefined;
+  };
+  // Glyphe d'un code : caractère attribué par pdf.js (zone privée), sinon la
+  // cmap convertie, qui associe aussi l'Unicode de chaque glyphe, sinon le code brut.
+  const gidOf = (code: number, cp: number | undefined) => {
+    const fc = explicit(code);
+    return (fc !== undefined ? glyphOf(fc) : 0) || (cp !== undefined ? glyphOf(cp) : 0) || glyphOf(code);
+  };
+  let toUnicode = new Map<number, string>();
+  const toUnicodeStream = streamOf(ctx, font.get(PDFName.of('ToUnicode')));
+  if (toUnicodeStream) {
+    try {
+      toUnicode = parseToUnicode(new TextDecoder('latin1').decode(decodeStream(toUnicodeStream)));
+    } catch {
+      toUnicode = new Map();
+    }
+  }
+  // pdf.js copie le glyphe .notdef d'un CFF en dernière position et y envoie
+  // les codes sans glyphe : ce n'est pas un caractère de la police.
+  const cffProgram = !!streamOf(ctx, descriptor.get(PDFName.of('FontFile3')));
+  const notdefCopy = cffProgram ? readNumGlyphs(sfnt.tables.get('maxp')) - 1 : -1;
+  const unicodeToGid = new Map<number, number>();
+  const put = (cp: number | undefined, gid: number) => {
+    if (cp === undefined || gid <= 0 || gid === notdefCopy || unicodeToGid.has(cp)) return;
+    unicodeToGid.set(cp, gid);
+  };
+  const single = (t: string | undefined) => (t && [...t].length === 1 ? t.codePointAt(0) : undefined);
+  if (cidFont) {
+    for (const [code, text] of toUnicode) put(single(text), gidOf(code, single(text)));
+  } else {
+    // Noms de glyphes : /Encoding (+ /Differences) du PDF, sinon encodage interne de la police.
+    const encodingObj = lookup(ctx, font.get(PDFName.of('Encoding')));
+    let names: string[] = Array.from({ length: 256 }, (_, c) => program.defaultEncoding?.[c] ?? '');
+    if (encodingObj instanceof PDFName) names = baseEncodingNames(encodingObj.decodeText());
+    else if (encodingObj instanceof PDFDict) {
+      const base = nameOf(ctx, encodingObj.get(PDFName.of('BaseEncoding')));
+      if (base) names = baseEncodingNames(base);
+      const diffs = lookup(ctx, encodingObj.get(PDFName.of('Differences')));
+      if (diffs instanceof PDFArray) {
+        let code = 0;
+        for (let i = 0; i < diffs.size(); i++) {
+          const item = lookup(ctx, diffs.get(i));
+          if (item instanceof PDFNumber) code = item.asNumber();
+          else if (item instanceof PDFName && code < 256) names[code++] = item.decodeText();
+        }
+      }
+    }
+    for (let code = 0; code < 256; code++) {
+      const cp = single(toUnicode.get(code)) ?? (names[code] ? glyphNameToUnicode(names[code]) : undefined);
+      if (cp !== undefined) put(cp, gidOf(code, cp));
+    }
+  }
+  if (!unicodeToGid.size) return null;
+  const style = fontStyle(ctx, baseFont, descriptor, sfnt.tables, false);
+  const rebuilt = rebuildFont(program.data, {
+    unicodeToGid,
+    family: style.label,
+    psName: style.psName,
+    weightClass: style.weight,
+    italic: style.italic,
+    italicAngle: style.italicAngle,
+    fixedPitch: style.mono,
+    rebuildOs2: true,
+    mergeFontCmap: false,
+  });
   if (!rebuilt) return null;
-  return { label, bytes: rebuilt.bytes, weight, italic, serif, mono, cff: rebuilt.cff, unicodeToGid: rebuilt.unicodeToGid, mapped };
+  const { label, weight, italic, serif, mono } = style;
+  return { label, bytes: rebuilt.bytes, weight, italic, serif, mono, cff: rebuilt.cff, unicodeToGid: rebuilt.unicodeToGid, mapped: unicodeToGid.size };
+}
+
+/** Première page dont les ressources (formulaires XObject compris) utilisent la police `ref`. */
+export function pageUsingFont(doc: PDFDocument, ref: PDFRef): number {
+  const ctx = doc.context;
+  const uses = (resources: PDFDict | undefined, depth: number, seen: Set<PDFDict>): boolean => {
+    if (!resources || seen.has(resources) || depth > 4) return false;
+    seen.add(resources);
+    const fonts = dictOf(ctx, resources.get(PDFName.of('Font')));
+    if (fonts) for (const [, v] of fonts.entries()) if (v instanceof PDFRef && v.objectNumber === ref.objectNumber && v.generationNumber === ref.generationNumber) return true;
+    const xobjects = dictOf(ctx, resources.get(PDFName.of('XObject')));
+    if (xobjects)
+      for (const [, v] of xobjects.entries()) {
+        const x = lookup(ctx, v);
+        if (x instanceof PDFStream && uses(dictOf(ctx, x.dict.get(PDFName.of('Resources'))), depth + 1, seen)) return true;
+      }
+    return false;
+  };
+  const pages = doc.getPages();
+  for (let i = 0; i < pages.length; i++) {
+    if (uses(dictOf(ctx, pages[i].node.Resources()), 0, new Set())) return i;
+  }
+  return -1;
 }
 
 /* ------------------------------------------------------------------ */
@@ -401,9 +577,18 @@ export function loadEmbeddedFamily(id: string): Promise<EmbeddedFamily | null> {
       const m = /^(\d+)-(\d+)$/.exec(parsed.ref);
       if (!m) return null;
       const doc = await loadSourceDoc(parsed.sourceId);
-      const dict = dictOf(doc.context, PDFRef.of(Number(m[1]), Number(m[2])));
+      const ref = PDFRef.of(Number(m[1]), Number(m[2]));
+      const dict = dictOf(doc.context, ref);
       if (!dict) return null;
-      const font = extractEmbeddedFont(doc.context, dict);
+      let font = extractEmbeddedFont(doc.context, dict);
+      // Type 1, CFF nu, encodage CID non Identity : conversion de pdf.js.
+      if (!font && hasEmbeddedProgram(doc.context, dict)) {
+        const pageIndex = pageUsingFont(doc, ref);
+        const baseFont = fontParts(doc.context, dict).baseFont;
+        const { convertedProgram } = await import('./pdfjsFonts');
+        const program = pageIndex >= 0 ? await convertedProgram(parsed.sourceId, pageIndex, (name) => fontNameScore(name, baseFont)).catch(() => null) : null;
+        if (program) font = extractConvertedFont(doc.context, dict, program);
+      }
       if (!font) return null;
       return registerEmbeddedFamily(id as PdfFontFamilyId, font);
     })();

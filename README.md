@@ -59,8 +59,11 @@ du PDF l’ouvre en édition directement sur la page :
   positionnement retirées pour retrouver les avances du PDF) et enregistrée pour
   l’aperçu, l’éditeur, la mesure et l’export ; un caractère saisi absent du
   sous-ensemble est composé, caractère par caractère, dans la famille livrée dont les
-  avances de glyphes sont les plus proches ;
-- à défaut (police non incorporée, Type1, CFF nu), police reconnue par son nom réel
+  avances de glyphes sont les plus proches ; les polices **Type 1** (pdfLaTeX,
+  LibreOffice) et **CFF nues** (« Type1C », « CIDFontType0C » : InDesign, Illustrator,
+  LuaLaTeX) sont réutilisées aussi, via la conversion OpenType que pdf.js fait déjà pour
+  les afficher (instance dédiée ouverte à la demande, fermée après inactivité) ;
+- à défaut (police non incorporée, Type 3), police reconnue par son nom réel
   (BaseFont lu dans le flux) puis **vérifiée par les métriques** (largeur réelle de
   chaque ligne, à son propre corps, comparée à celle de chaque famille candidate, mise
   en forme HarfBuzz) ;
