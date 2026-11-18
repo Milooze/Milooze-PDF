@@ -50,6 +50,7 @@ import {
   type Matrix,
 } from '@/engine/geometry';
 import { inkPaths } from '@/engine/ink';
+import { attachAnnotationPages, detachAnnotationPages, fillForm, rebuildAcroForm, valuesForSource } from '@/engine/forms';
 import { getPdfBytes } from '@/engine/pdfjs';
 import { runStyles } from '@/engine/richText';
 import { renderPage } from '@/engine/render';
@@ -470,6 +471,19 @@ export async function composePdf(model: DocumentModel, sources: Record<string, S
   }
   checkAbort(signal);
 
+  // Formulaires : valeurs saisies écrites dans chaque source avant la copie de
+  // ses pages (apparences régénérées pour les seuls champs modifiés). Figés
+  // sur demande, et toujours en archivage (PDF/A : pas de champ à régénérer).
+  const flattenForms = !!settings.flattenForms || archive;
+  for (const [id, srcDoc] of loaded) {
+    const values = valuesForSource(model.formValues, id);
+    if (!values.size && !(flattenForms && sources[id]?.info.hasForms)) continue;
+    const fill = fillForm(srcDoc, values, { flatten: flattenForms });
+    if (fill.problems.length) warnings.push(`Formulaire : ${fill.problems.slice(0, 3).join(' ; ')}${fill.problems.length > 3 ? '…' : ''}`);
+  }
+  // Annotations détachées de leur page avant copie (sinon chaque page serait dupliquée).
+  for (const srcDoc of loaded.values()) detachAnnotationPages(srcDoc);
+
   // 2. Caviardage : les glyphes sous les masques sont effacés du flux ; si une
   //    zone recouvre une image ou un tracé, la page est recomposée en image.
   //    Puis OCR (avant composition : les mots alimentent le sous-ensemble de police).
@@ -578,6 +592,7 @@ export async function composePdf(model: DocumentModel, sources: Record<string, S
   }
 
   // 5. Composition.
+  const outPages: PDFPage[] = [];
   let rasterized = 0;
   let nativeEdits = 0;
   let coverFallbacks = 0;
@@ -622,6 +637,7 @@ export async function composePdf(model: DocumentModel, sources: Record<string, S
       pdfPage = out.addPage([pm.width, pm.height]);
       geo = { base: 0, view: [0, 0, pm.width, pm.height] };
     }
+    outPages.push(pdfPage);
     // Isole le contenu d'origine (q … Q) : une matrice laissée modifiée par la
     // source ne doit pas déformer ce que l'on ajoute.
     pdfPage.node.normalize();
@@ -680,6 +696,10 @@ export async function composePdf(model: DocumentModel, sources: Record<string, S
       });
     }
   }
+  // Annotations rattachées à leurs pages ; champs de formulaire à nouveau remplissables.
+  attachAnnotationPages(out, outPages);
+  if (!flattenForms) rebuildAcroForm(out, outPages, [...loaded.values()]);
+
   if (writer.missing.size) {
     warnings.push(`Caractères absents des polices, remplacés par « ? » : ${[...writer.missing].slice(0, 6).join(', ')}${writer.missing.size > 6 ? '…' : ''}`);
   }

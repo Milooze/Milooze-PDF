@@ -50,6 +50,7 @@ import {
 import { NotePopover } from './NotePopover';
 import { PageCanvas } from './PageCanvas';
 import { TextEditor } from './TextEditor';
+import { FormLayer } from './FormLayer';
 import { SearchHighlights } from '@/components/search/SearchPanel';
 
 type Gesture =
@@ -734,6 +735,7 @@ export const PageView = memo(function PageView({ page, pageIndex, total, scale, 
         <div className="absolute" style={{ left: -page.crop.left * scale, top: -page.crop.top * scale, width: page.width * scale, height: page.height * scale }}>
           <PageCanvas pageId={page.id} source={render.source} width={page.width} height={page.height} scale={scale} onRendered={onCanvasRendered} />
           <div className="absolute top-0 left-0 origin-top-left" style={{ width: page.width, height: page.height, transform: `scale(${scale})` }}>
+            <FormLayer page={page} />
             <ElementsLayer elements={page.elements} editingId={editingId} erased={erasedShown} />
             <SearchHighlights pageId={page.id} />
 

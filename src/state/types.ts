@@ -282,11 +282,16 @@ export interface DocumentMetadata {
   keywords: string;
 }
 
+/** Valeur d'un champ de formulaire : texte, case cochée, choix (un ou plusieurs). */
+export type FormFieldValue = string | boolean | string[];
+
 export interface DocumentModel {
   title: string;
   pages: PageModel[];
   branding: Branding;
   metadata: DocumentMetadata;
+  /** Champs de formulaire remplis (clé : `source::nom complet du champ`). */
+  formValues?: Record<string, FormFieldValue>;
 }
 
 /* ------------------------------------------------------------------ */
@@ -349,6 +354,8 @@ export interface ExportSettings {
   ocrAllPages: boolean;
   /** Recompose en image les pages masquées : le texte caché disparaît réellement du fichier. */
   secureMasks: boolean;
+  /** Fige les formulaires (valeurs intégrées à la page, plus de champs modifiables). */
+  flattenForms?: boolean;
   fileSuffix: string;
 }
 

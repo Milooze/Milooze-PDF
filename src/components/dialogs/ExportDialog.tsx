@@ -126,6 +126,7 @@ export function ExportDialog() {
   const abortRef = useRef<AbortController | null>(null);
   const presets = allPresets(custom);
   const isPdf = settings.format === 'pdf' || settings.format === 'pdf-ocr';
+  const hasForms = useDocStore((s) => Object.values(s.sources).some((src) => src.info.hasForms));
 
   useEffect(() => {
     if (open) {
@@ -380,6 +381,22 @@ export function ExportDialog() {
               <p className="mt-1 text-[11px] text-fg-subtle">Les corrections de texte, images, masques et signatures sont toujours incluses.</p>
             </div>
           </div>
+
+          {isPdf && hasForms && (
+            <div className="rounded-lg border border-line bg-subtle px-3 py-2">
+              <Switch
+                checked={!!settings.flattenForms || settings.quality === 'archive'}
+                disabled={settings.quality === 'archive'}
+                onCheckedChange={(v) => setSettings({ flattenForms: v })}
+                label="Figer le formulaire"
+                description={
+                  settings.quality === 'archive'
+                    ? 'Toujours figé en archivage PDF/A.'
+                    : 'Les valeurs saisies font partie de la page et ne sont plus modifiables. Sinon, le formulaire reste remplissable dans le PDF exporté.'
+                }
+              />
+            </div>
+          )}
 
           {isPdf && (
             <div className="rounded-lg border border-line bg-subtle px-3 py-2">

@@ -25,6 +25,7 @@ import { Toaster } from '@/components/ui/Toaster';
 import { TooltipProvider } from '@/components/ui/Tooltip';
 import { registerDocumentFonts } from '@/engine/fonts';
 import { useAutosave } from '@/hooks/useAutosave';
+import { useFormNotice } from '@/hooks/useFormNotice';
 import { useShortcuts } from '@/hooks/useShortcuts';
 import { useDoc, useDocStore } from '@/state/documentStore';
 import { useSettings } from '@/state/settingsStore';
@@ -83,6 +84,7 @@ export default function App() {
   const mobile = useIsMobile();
   useShortcuts();
   useAutosave();
+  useFormNotice();
 
   // Téléphone : la page s'ajuste à la largeur de l'écran.
   const primaryId = useDocStore((s) => s.primarySourceId);

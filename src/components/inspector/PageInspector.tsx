@@ -3,6 +3,7 @@ import {
   CircleDashed,
   Copy,
   Crop,
+  FileText,
   FilePlus2,
   Highlighter,
   ImageIcon,
@@ -26,6 +27,9 @@ import { detectContentBounds, getPageCanvas } from '@/engine/canvasRegistry';
 import { finalSize, hasCrop } from '@/engine/geometry';
 import { ocrKey, recognizePageText, useOcrText } from '@/engine/ocrText';
 import { THIN_TEXT_LAYER, usePageText } from '@/hooks/usePageText';
+import { usePageForms } from '@/hooks/usePageForms';
+import { clearFormValues } from '@/state/formActions';
+import { Switch } from '@/components/ui/Field';
 import { cn } from '@/lib/cn';
 import { formatPageSize } from '@/lib/format';
 import { addElement, elementName, insertBlankPage, rotatePages, setPageCrop, setPageStatus } from '@/state/commands';
@@ -158,6 +162,37 @@ function OcrButton({ page }: { page: PageModel }) {
   );
 }
 
+/** Formulaire de la page : nombre de champs, mise en évidence, effacement des saisies. */
+function FormSection({ page }: { page: PageModel }) {
+  const widgets = usePageForms(page.source);
+  const show = useUiStore((s) => s.showFormFields);
+  const setShow = useUiStore((s) => s.setShowFormFields);
+  const sourceId = page.source?.sourceId;
+  const filled = useDocStore((s) => Object.keys(s.history?.present.formValues ?? {}).filter((k) => sourceId && k.startsWith(`${sourceId}::`)).length);
+  if (!widgets.length || !sourceId) return null;
+  const fields = new Set(widgets.map((w) => w.fieldName)).size;
+  return (
+    <Section title="Formulaire" icon={<FileText className="size-3.5" />}>
+      <p className="text-[12px] leading-snug text-fg-muted">
+        {fields} champ{fields > 1 ? 's' : ''} sur cette page. Cliquez dans un champ pour le remplir ; les valeurs sont écrites dans le PDF exporté.
+      </p>
+      <Switch checked={show} onCheckedChange={setShow} label="Mettre les champs en évidence" />
+      {filled > 0 && (
+        <Button
+          size="xs"
+          variant="ghost"
+          onClick={() => {
+            const n = clearFormValues(sourceId);
+            if (n) toast.info(`${n} saisie${n > 1 ? 's' : ''} effacée${n > 1 ? 's' : ''}`, 'Valeurs d’origine du formulaire rétablies.');
+          }}
+        >
+          Effacer les {filled} saisie{filled > 1 ? 's' : ''}
+        </Button>
+      )}
+    </Section>
+  );
+}
+
 function CropSection({ page }: { page: PageModel }) {
   const set = (k: keyof Margins, v: number) => setPageCrop(page.id, { ...page.crop, [k]: v }, `crop:${page.id}`);
   const auto = () => {
@@ -252,6 +287,8 @@ export function PageInspector() {
           {source ? `Page ${page.source!.index + 1} de « ${source.name} »` : (page.label ?? 'Page vierge')}
         </p>
       </div>
+
+      <FormSection page={page} />
 
       <PageAiSection page={page} />
 

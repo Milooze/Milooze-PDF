@@ -96,6 +96,9 @@ interface UiState {
   setSpaceHeld(held: boolean): void;
   /** Un stylet (S-Pen…) a été utilisé : le doigt fait défiler, le stylet dessine. */
   penDetected: boolean;
+  /** Champs de formulaire mis en évidence (fond bleuté). */
+  showFormFields: boolean;
+  setShowFormFields(on: boolean): void;
   setPenDetected(on: boolean): void;
   setLoading(loading: LoadingState | null): void;
   setPasswordRequest(req: PasswordRequest | null): void;
@@ -132,6 +135,7 @@ export const useUiStore = create<UiState>()((set, get) => ({
   dialog: null,
   spaceHeld: false,
   penDetected: false,
+  showFormFields: true,
   loading: null,
   passwordRequest: null,
   scrollRequest: null,
@@ -188,6 +192,9 @@ export const useUiStore = create<UiState>()((set, get) => ({
   },
   setPenDetected(penDetected) {
     set({ penDetected });
+  },
+  setShowFormFields(showFormFields) {
+    set({ showFormFields });
   },
   setSpaceHeld(spaceHeld) {
     set({ spaceHeld });

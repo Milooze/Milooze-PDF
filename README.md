@@ -103,6 +103,13 @@ Remplacer un résultat ou tous en une seule modification annulable : le texte re
 garde la police, la couleur et la taille de l’occurrence, et sa casse (« BÂTIMENT » →
 « HALL »). Le texte dessiné en traits (certains plans CAO) n’est pas cherchable.
 
+**Formulaires PDF** — les champs d’un formulaire (texte, zone multiligne, case à cocher,
+bouton radio, liste déroulante, liste à choix multiples) sont mis en évidence et se
+remplissent directement sur la page ; saisies annulables, enregistrées avec le projet,
+effaçables d’un clic (inspecteur de page). À l’export, les valeurs sont écrites dans le
+formulaire, qui reste remplissable dans le PDF obtenu, ou figé sur demande (toujours en
+PDF/A).
+
 **Typographie** — mise en forme HarfBuzz (ligatures, crénage, alternances contextuelles)
 partagée par l’aperçu, la césure et l’export ; polices incorporées en Type0 / CIDFontType2
 (Identity-H) réduites par `hb-subset` en conservant les identifiants de glyphes, avec
