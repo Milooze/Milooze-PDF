@@ -17,6 +17,7 @@ import { DiffView } from '@/components/diff/DiffView';
 import { RevisionView } from '@/components/diff/RevisionView';
 import { SearchPanel } from '@/components/search/SearchPanel';
 import { TableDialog, TablePickBanner } from '@/components/dialogs/TableDialog';
+import { ReportDialog } from '@/components/dialogs/ReportDialog';
 import { EmptyState, LoadingState } from '@/components/empty/EmptyState';
 import { DropOverlay } from '@/components/layout/DropOverlay';
 import { LeftSidebar } from '@/components/layout/LeftSidebar';
@@ -119,6 +120,7 @@ export default function App() {
     <>
       <ExportDialog />
       <TableDialog />
+      <ReportDialog />
       <SignatureDialog />
       <ShortcutsDialog />
       <SettingsDialog />

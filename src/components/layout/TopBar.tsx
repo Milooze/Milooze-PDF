@@ -24,6 +24,7 @@ import {
   Sun,
   Undo2,
   X,
+  ClipboardList,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Button, IconButton } from '@/components/ui/Button';
@@ -268,6 +269,9 @@ export function TopBar() {
               </MenuItem>
               <MenuItem icon={<GitCompareArrows className="size-3.5" />} onSelect={() => void compareWithRevision()}>
                 Comparer avec une autre révision…
+              </MenuItem>
+              <MenuItem icon={<ClipboardList className="size-3.5" />} onSelect={() => useUiStore.getState().openDialog('report')}>
+                Rapport de relecture (PDF, Excel)…
               </MenuItem>
               <MenuSeparator />
               <MenuItem icon={<X className="size-3.5" />} onSelect={() => void closeDocument()}>

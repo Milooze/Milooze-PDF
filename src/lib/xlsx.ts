@@ -11,6 +11,8 @@ export interface Sheet {
   rows: string[][];
   /** Première ligne mise en forme comme en-têtes. */
   header?: boolean;
+  /** Colonnes toujours en texte (« 12,40 » cité dans un extrait reste du texte). */
+  textColumns?: number[];
 }
 
 const esc = (s: string) =>
@@ -46,7 +48,7 @@ function sheetXml(sheet: Sheet): string {
           if (!v) return '';
           const ref = `${colName(ci)}${ri + 1}`;
           const style = sheet.header && ri === 0 ? ' s="1"' : '';
-          const n = sheet.header && ri === 0 ? null : cellNumber(v);
+          const n = (sheet.header && ri === 0) || sheet.textColumns?.includes(ci) ? null : cellNumber(v);
           return n !== null ? `<c r="${ref}"${style}><v>${n}</v></c>` : `<c r="${ref}" t="inlineStr"${style}><is><t xml:space="preserve">${esc(v)}</t></is></c>`;
         })
         .join('');

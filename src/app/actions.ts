@@ -84,6 +84,14 @@ export function getActions(): AppAction[] {
       run: () => ui().setTablePick(true),
     },
     {
+      id: 'review-report',
+      label: 'Rapport de relecture (PDF, Excel)…',
+      group: 'Fichier',
+      needsDoc: true,
+      keywords: 'rapport relecture synthèse bilan modifications notes tampons excel pdf compte rendu',
+      run: () => ui().openDialog('report'),
+    },
+    {
       id: 'link-urls',
       label: 'Rendre les adresses web cliquables (tout le document)',
       group: 'Édition',

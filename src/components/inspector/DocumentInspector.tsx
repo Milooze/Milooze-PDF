@@ -1,4 +1,4 @@
-import { AlertTriangle, Droplets, FileText, Hash, PanelBottom, PanelTop, Type } from 'lucide-react';
+import { AlertTriangle, Droplets, FileText, Hash, PanelBottom, PanelTop, Type, ClipboardList } from 'lucide-react';
 import type { Draft } from 'immer';
 import { ColorPicker } from '@/components/ui/ColorPicker';
 import { Label, NumberField, Select, Slider, Switch, TextInput } from '@/components/ui/Field';
@@ -7,6 +7,8 @@ import { TOKENS } from '@/engine/branding';
 import { FONT_FAMILIES } from '@/engine/fonts';
 import { formatBytes } from '@/lib/format';
 import { setTitle, updateBranding, updateMetadata } from '@/state/commands';
+import { useUiStore } from '@/state/uiStore';
+import { Button } from '@/components/ui/Button';
 import { useDoc, useDocStore } from '@/state/documentStore';
 import type { BandContent, Branding, FontFamilyId, PageNumberPosition } from '@/state/types';
 import { DocumentReviewSection } from '@/components/ai/DocumentReviewSection';
@@ -54,6 +56,12 @@ export function DocumentInspector() {
   return (
     <div>
       <DocumentReviewSection />
+
+      <div className="border-b border-line px-3 py-3">
+        <Button className="w-full" size="sm" variant="subtle" icon={<ClipboardList className="size-3.5" />} onClick={() => useUiStore.getState().openDialog('report')}>
+          Rapport de relecture (PDF, Excel)
+        </Button>
+      </div>
 
       <Section title="Document" icon={<FileText className="size-3.5" />}>
         <div>

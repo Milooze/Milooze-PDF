@@ -19,7 +19,7 @@ export type ToolId =
 
 export type ViewMode = 'page' | 'grid';
 export type FitMode = 'none' | 'width' | 'page';
-export type DialogId = 'export' | 'signature' | 'shortcuts' | 'settings' | 'palette' | 'insert' | null;
+export type DialogId = 'export' | 'signature' | 'shortcuts' | 'settings' | 'palette' | 'insert' | 'report' | null;
 export type InspectorTab = 'element' | 'page' | 'document';
 
 /** 20 % : l'ajustement à la largeur d'un téléphone (384 px) descend sous 50 %. */

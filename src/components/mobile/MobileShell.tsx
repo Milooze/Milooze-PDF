@@ -1,4 +1,44 @@
-import { Columns2, Copy, Download, FileInput, FilePlus2, FileStack, FolderOpen, GitCompareArrows, Hand, Highlighter, ImagePlus, LayoutGrid, Menu, MessageSquarePlus, MonitorDown, Moon, MousePointer2, PenLine, Redo2, RotateCw, Ruler, Save, Search, Settings2, Signature, SlidersHorizontal, Sparkles, Square, Stamp, Strikethrough, Sun, Trash2, Type, Underline, Undo2, X, type LucideIcon, Link2 } from 'lucide-react';
+import {
+  Columns2,
+  Copy,
+  Download,
+  FileInput,
+  FilePlus2,
+  FileStack,
+  FolderOpen,
+  GitCompareArrows,
+  Hand,
+  Highlighter,
+  ImagePlus,
+  LayoutGrid,
+  Menu,
+  MessageSquarePlus,
+  MonitorDown,
+  Moon,
+  MousePointer2,
+  PenLine,
+  Redo2,
+  RotateCw,
+  Ruler,
+  Save,
+  Search,
+  Settings2,
+  Signature,
+  SlidersHorizontal,
+  Sparkles,
+  Square,
+  Stamp,
+  Strikethrough,
+  Sun,
+  Trash2,
+  Type,
+  Underline,
+  Undo2,
+  X,
+  type LucideIcon,
+  Link2,
+  ClipboardList,
+} from 'lucide-react';
 import { openSearch } from '@/state/searchStore';
 import { useMemo, useState, type ReactNode } from 'react';
 import { redo, undo } from '@/app/actions';
@@ -307,6 +347,7 @@ function MenuSheet({ close }: { close: () => void }) {
           {row('Exporter / partager', <Download className="size-5" />, () => openDialog('export'))}
           {row('Enregistrer le projet', <Save className="size-5" />, saveProjectFile, { hint: '.milooze.json' })}
           {row('Comparer avec une autre révision', <GitCompareArrows className="size-5" />, () => void compareWithRevision(), { hint: 'plans' })}
+          {row('Rapport de relecture', <ClipboardList className="size-5" />, () => openDialog('report'), { hint: 'PDF, Excel' })}
           {row(viewMode === 'grid' ? 'Vue page' : 'Vue grille', viewMode === 'grid' ? <Columns2 className="size-5" /> : <LayoutGrid className="size-5" />, () =>
             useUiStore.getState().setViewMode(viewMode === 'grid' ? 'page' : 'grid'),
           )}

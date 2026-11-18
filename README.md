@@ -171,6 +171,13 @@ texte ou cliquer sur une ligne — la cible est devinée (adresse web, courriel,
 « page 12 ») et se règle dans l’inspecteur (adresse ou page, « Tester ») ; l’inspecteur
 de page propose de **rendre cliquables toutes les adresses web** écrites dans le texte.
 
+**Rapport de relecture** (menu Fichier, inspecteur « Document ») — ce qui a été fait sur
+le document : statut de chaque page, textes modifiés avec l’extrait avant / après (mots
+retirés barrés en rouge, ajoutés en vert), à la main ou par Claude (modèle, consigne),
+notes (ouvertes / résolues), tampons et autres annotations. En **PDF** mis en page
+(synthèse, tableau des pages, détail) ou en **Excel** (une feuille par rubrique ; les
+montants cités dans les extraits restent du texte).
+
 **Relecture** — surlignage / soulignement / barré accrochés aux lignes, notes,
 tampons, dessin, signatures, images, masques ; pages (réorganisation, insertion,
 rotation, recadrage) ; image de marque (en-têtes, pieds, numérotation, filigrane).
