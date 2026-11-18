@@ -140,6 +140,13 @@ mm / cm / m, applicable à tout le document) ou **étalonnage sur une cote connu
 mesure la cote « 7718 », on saisit sa valeur, toutes les mesures de la page suivent) ;
 mesures exportées dans le PDF.
 
+**Tableaux vers Excel** (menu Fichier, inspecteur de page) — on encadre un tableau sur
+la page (ou « Toute la page ») : lignes, colonnes et cellules vides sont reconstituées
+depuis le texte, avec un aperçu avant export ; « Copier » pour coller dans un tableur,
+ou « Télécharger .xlsx » (nombres reconnus — « 1 248,00 » → 1248 —, codes et
+références gardés en texte, première ligne en titres figée). Pages scannées : après
+la reconnaissance du texte.
+
 **Relecture** — surlignage / soulignement / barré accrochés aux lignes, notes,
 tampons, dessin, signatures, images, masques ; pages (réorganisation, insertion,
 rotation, recadrage) ; image de marque (en-têtes, pieds, numérotation, filigrane).

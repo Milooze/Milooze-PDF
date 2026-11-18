@@ -5,6 +5,7 @@ import {
   FileDown,
   FileInput,
   FileOutput,
+  FileSpreadsheet,
   FolderOpen,
   GitCompareArrows,
   History,
@@ -260,6 +261,9 @@ export function TopBar() {
                 }}
               >
                 Extraire ou diviser des pages…
+              </MenuItem>
+              <MenuItem icon={<FileSpreadsheet className="size-3.5" />} onSelect={() => useUiStore.getState().setTablePick(true)}>
+                Exporter un tableau vers Excel…
               </MenuItem>
               <MenuSeparator />
               <MenuItem icon={<X className="size-3.5" />} onSelect={() => void closeDocument()}>

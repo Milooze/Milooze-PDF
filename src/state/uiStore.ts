@@ -101,6 +101,12 @@ interface UiState {
   /** Champs de formulaire mis en évidence (fond bleuté). */
   showFormFields: boolean;
   setShowFormFields(on: boolean): void;
+  /** Mode « encadrer un tableau » (export vers Excel). */
+  tablePick: boolean;
+  /** Tableau extrait, en attente d'export (fenêtre d'aperçu). */
+  tableResult: { pageIndex: number; rows: string[][] } | null;
+  setTablePick(on: boolean): void;
+  setTableResult(r: { pageIndex: number; rows: string[][] } | null): void;
   /** Pages présélectionnées pour la prochaine ouverture de l'export (extraction), indices à partir de 0. */
   exportPages: number[] | null;
   /** Ouvre l'export limité à ces pages (extraire, diviser). */
@@ -144,6 +150,8 @@ export const useUiStore = create<UiState>()((set, get) => ({
   penDetected: false,
   showFormFields: true,
   exportPages: null,
+  tablePick: false,
+  tableResult: null,
   loading: null,
   passwordRequest: null,
   scrollRequest: null,
@@ -206,6 +214,12 @@ export const useUiStore = create<UiState>()((set, get) => ({
   },
   openExportFor(exportPages) {
     set({ exportPages, dialog: 'export' });
+  },
+  setTablePick(tablePick) {
+    set({ tablePick, viewMode: tablePick ? 'page' : get().viewMode, diffOpen: tablePick ? false : get().diffOpen, editingTextId: null });
+  },
+  setTableResult(tableResult) {
+    set({ tableResult, tablePick: false });
   },
   setSpaceHeld(spaceHeld) {
     set({ spaceHeld });

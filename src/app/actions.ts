@@ -71,6 +71,14 @@ export function getActions(): AppAction[] {
         ui().openExportFor([Math.max(0, i)]);
       },
     },
+    {
+      id: 'table-excel',
+      label: 'Exporter un tableau vers Excel…',
+      group: 'Fichier',
+      needsDoc: true,
+      keywords: 'tableau excel xlsx tableur nomenclature csv extraire',
+      run: () => ui().setTablePick(true),
+    },
     { id: 'insert-pdf', label: 'Insérer les pages d’un PDF…', group: 'Fichier', needsDoc: true, keywords: 'fusionner merge', run: () => void insertPdfAfterActive() },
     { id: 'close', label: 'Fermer le document', group: 'Fichier', needsDoc: true, run: () => void closeDocument() },
 

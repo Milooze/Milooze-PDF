@@ -15,6 +15,7 @@ import { ShortcutsDialog } from '@/components/dialogs/ShortcutsDialog';
 import { SignatureDialog } from '@/components/dialogs/SignatureDialog';
 import { DiffView } from '@/components/diff/DiffView';
 import { SearchPanel } from '@/components/search/SearchPanel';
+import { TableDialog, TablePickBanner } from '@/components/dialogs/TableDialog';
 import { EmptyState, LoadingState } from '@/components/empty/EmptyState';
 import { DropOverlay } from '@/components/layout/DropOverlay';
 import { LeftSidebar } from '@/components/layout/LeftSidebar';
@@ -67,6 +68,9 @@ function CenterPane() {
             <div className={cn('pointer-events-none absolute z-40 flex', mobile ? 'inset-x-0 top-2 justify-center' : 'top-3 right-4')}>
               <SearchPanel />
             </div>
+            <div className="pointer-events-none absolute inset-x-0 top-14 z-40 flex justify-center px-3">
+              <TablePickBanner />
+            </div>
           </>
         )}
       </motion.div>
@@ -108,6 +112,7 @@ export default function App() {
   const dialogs = (
     <>
       <ExportDialog />
+      <TableDialog />
       <SignatureDialog />
       <ShortcutsDialog />
       <SettingsDialog />

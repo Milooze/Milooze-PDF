@@ -3,6 +3,7 @@ import {
   CircleDashed,
   Copy,
   Crop,
+  FileSpreadsheet,
   FileText,
   Ruler,
   FilePlus2,
@@ -353,6 +354,9 @@ export function PageInspector() {
 
       <Section title="Page">
         <OcrButton page={page} />
+        <Button size="sm" variant="subtle" icon={<FileSpreadsheet className="size-3.5" />} onClick={() => useUiStore.getState().setTablePick(true)} disabled={!page.source}>
+          Exporter un tableau vers Excel
+        </Button>
         <div className="grid grid-cols-2 gap-1.5">
           <Button size="sm" variant="subtle" icon={<Copy className="size-3.5" />} onClick={() => duplicatePagesWithFeedback([page.id])}>
             Dupliquer

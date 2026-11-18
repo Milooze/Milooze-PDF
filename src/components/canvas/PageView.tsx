@@ -33,6 +33,7 @@ import { PageProposals } from '@/components/ai/PageProposals';
 import { BrandingLayer } from './BrandingLayer';
 import { ElementsLayer, MeasureBody } from './ElementView';
 import { measureFrame, snapAngle } from '@/engine/measure';
+import { extractTable } from '@/engine/tables';
 import {
   HANDLE_CURSOR,
   handlePoint,
@@ -61,13 +62,14 @@ type Gesture =
   | { type: 'markup'; kind: 'highlight' | 'underline' | 'strike'; start: Point }
   | { type: 'shape'; start: Point }
   | { type: 'measure'; start: Point; kind: 'distance' | 'area' }
+  | { type: 'tablepick'; start: Point }
   | { type: 'textbox'; start: Point }
   | { type: 'ink'; points: InkPoint[]; pointerId: number; live: LiveInk }
   | { type: 'erase'; ids: Set<string>; pointerId: number }
   | { type: 'pan'; x: number; y: number; left: number; top: number; scroller: HTMLElement };
 
 type Draft =
-  | { type: 'rect'; rect: Rect; style: 'marquee' | 'shape' | 'textbox' }
+  | { type: 'rect'; rect: Rect; style: 'marquee' | 'shape' | 'textbox' | 'table' }
   | { type: 'measure'; kind: 'distance' | 'area'; pts: Point[] }
   | { type: 'markup'; kind: 'highlight' | 'underline' | 'strike'; parts: Rect[] };
 
@@ -182,6 +184,7 @@ export const PageView = memo(function PageView({ page, pageIndex, total, scale, 
   const editingId = useUiStore((s) => s.editingTextId);
   const toolOptions = useUiStore((s) => s.toolOptions);
   const isActive = useUiStore((s) => s.activePageId === page.id);
+  const tablePick = useUiStore((s) => s.tablePick);
   const pageText = usePageText(page.source, true);
   const render = useRenderSource(page);
   // Les masques des blocs effacés ne tombent qu'une fois la page effacée affichée.
@@ -381,6 +384,13 @@ export const PageView = memo(function PageView({ page, pageIndex, total, scale, 
     const p = toBase(e.clientX, e.clientY);
     const author = authorName();
 
+    // Encadrer un tableau (export Excel) : prioritaire sur l'outil courant.
+    if (ui.tablePick) {
+      gesture.current = { type: 'tablepick', start: clampPoint(p) };
+      e.preventDefault();
+      return;
+    }
+
     if (tool === 'select' || tool === 'text' || tool === 'signature' || tool === 'image') {
       if (selectedOnPage.length === 1) {
         const handle = hitHandle(selectedOnPage[0], p, tolerance * 1.4);
@@ -517,6 +527,10 @@ export const PageView = memo(function PageView({ page, pageIndex, total, scale, 
         setDraft({ type: 'rect', rect, style: g.type });
         break;
       }
+      case 'tablepick': {
+        setDraft({ type: 'rect', rect: rectFromPoints(g.start, clampPoint(p)), style: 'table' });
+        break;
+      }
       case 'markup': {
         const parts = (toolOptions.snapToText && pageText && snapMarkupToLines(pageText.lines, g.start, p)) || [rectFromPoints(g.start, clampPoint(p))];
         setDraft({ type: 'markup', kind: g.kind, parts });
@@ -574,6 +588,17 @@ export const PageView = memo(function PageView({ page, pageIndex, total, scale, 
         const r = rectFromPoints(g.start, p);
         const hits = page.elements.filter((el) => rectsIntersect(el.rect, r)).map((el) => el.id);
         ui.selectElements(g.additive ? [...new Set([...selectedIds, ...hits])] : hits, page.id);
+        break;
+      }
+      case 'tablepick': {
+        if (isClick(g.start)) return;
+        const region = rectFromPoints(g.start, p);
+        const rows = pageText ? extractTable(pageText.fragments, region) : [];
+        if (!rows.length) {
+          toast.info('Aucun texte dans cette zone', 'Encadrez le tableau entier, titres de colonnes compris. Page scannée : lancez d’abord la reconnaissance du texte.');
+          return;
+        }
+        ui.setTableResult({ pageIndex, rows });
         break;
       }
       case 'measure': {
@@ -709,6 +734,7 @@ export const PageView = memo(function PageView({ page, pageIndex, total, scale, 
   /* -------------------------------------------------------------- */
 
   const cursor = (() => {
+    if (tablePick) return 'crosshair';
     if (spaceHeld || tool === 'hand') return undefined;
     if (hover?.kind === 'handle') return HANDLE_CURSOR[hover.handle];
     switch (tool) {
@@ -883,8 +909,8 @@ export const PageView = memo(function PageView({ page, pageIndex, total, scale, 
                   top: draft.rect.y,
                   width: draft.rect.w,
                   height: draft.rect.h,
-                  outline: `${px}px ${draft.style === 'shape' ? 'solid' : 'dashed'} #6366F1`,
-                  background: draft.style === 'marquee' ? 'rgb(99 102 241 / 0.08)' : draft.style === 'shape' ? 'rgb(255 255 255 / 0.85)' : 'transparent',
+                  outline: `${draft.style === 'table' ? 2 * px : px}px ${draft.style === 'shape' ? 'solid' : 'dashed'} ${draft.style === 'table' ? '#059669' : '#6366F1'}`,
+                  background: draft.style === 'marquee' ? 'rgb(99 102 241 / 0.08)' : draft.style === 'shape' ? 'rgb(255 255 255 / 0.85)' : draft.style === 'table' ? 'rgb(16 185 129 / 0.08)' : 'transparent',
                 }}
               />
             )}

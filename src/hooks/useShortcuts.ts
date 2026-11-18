@@ -151,7 +151,8 @@ export function useShortcuts(): void {
         return;
       }
       if (key === 'Escape') {
-        if (useSearch.getState().open) closeSearch();
+        if (ui.tablePick) ui.setTablePick(false);
+        else if (useSearch.getState().open) closeSearch();
         else if (ui.selectedElementIds.length) ui.selectElements([]);
         else if (ui.selectedPageIds.length) ui.setSelectedPages([]);
         else if (ui.tool !== 'select') ui.setTool('select');
