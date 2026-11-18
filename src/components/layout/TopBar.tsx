@@ -17,6 +17,7 @@ import {
   Plus,
   Redo2,
   Save,
+  Search,
   Settings2,
   Sun,
   Undo2,
@@ -36,6 +37,7 @@ import { closeDocument, saveProjectFile } from '@/state/session';
 import { useSettings } from '@/state/settingsStore';
 import { nextZoomStep, useUiStore, ZOOM_STEPS } from '@/state/uiStore';
 import { openFromPicker } from '@/state/fileActions';
+import { openSearch, useSearch } from '@/state/searchStore';
 
 function Logo() {
   return (
@@ -218,6 +220,7 @@ export function TopBar() {
   const openDialog = useUiStore((s) => s.openDialog);
   const theme = useSettings((s) => s.theme);
   const toggleTheme = useSettings((s) => s.toggleTheme);
+  const searchOpen = useSearch((s) => s.open);
 
   return (
     <header className="relative z-30 grid h-12 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 border-b border-line bg-panel px-2.5">
@@ -282,6 +285,9 @@ export function TopBar() {
       <div className="flex min-w-0 items-center justify-end gap-1">
         {doc && (
           <>
+            <IconButton label="Rechercher et remplacer" shortcut="Mod+F" active={searchOpen} onClick={() => openSearch()}>
+              <Search className="size-4" />
+            </IconButton>
             <Tooltip content="Comparer l’original IA et la version raffinée" shortcut="Shift+C">
               <button
                 type="button"

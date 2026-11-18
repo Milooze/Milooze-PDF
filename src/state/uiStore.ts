@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { MarkupKind, StampPreset } from './types';
+import type { MarkupKind, Rect, StampPreset } from './types';
 
 export type ToolId =
   | 'select'
@@ -74,8 +74,8 @@ interface UiState {
   spaceHeld: boolean;
   loading: LoadingState | null;
   passwordRequest: PasswordRequest | null;
-  /** Demande de défilement vers une page (consommée par l'espace de travail). */
-  scrollRequest: { pageId: string; nonce: number; elementId?: string } | null;
+  /** Demande de défilement vers une page, ou une zone de la page (espace de base), consommée par l'espace de travail. */
+  scrollRequest: { pageId: string; nonce: number; elementId?: string; rect?: Rect } | null;
   /** Point d'ancrage (coordonnées client) pour le prochain changement de zoom. */
   zoomAnchor: { clientX: number; clientY: number } | null;
 
@@ -100,6 +100,8 @@ interface UiState {
   setLoading(loading: LoadingState | null): void;
   setPasswordRequest(req: PasswordRequest | null): void;
   scrollToPage(pageId: string, elementId?: string): void;
+  /** Amène une zone d'une page au centre de la vue (résultat de recherche…). */
+  scrollToRect(pageId: string, rect: Rect): void;
   reset(): void;
 }
 
@@ -198,6 +200,9 @@ export const useUiStore = create<UiState>()((set, get) => ({
   },
   scrollToPage(pageId, elementId) {
     set({ activePageId: pageId, scrollRequest: { pageId, nonce: Date.now(), elementId } });
+  },
+  scrollToRect(pageId, rect) {
+    set({ activePageId: pageId, scrollRequest: { pageId, nonce: Date.now(), rect }, viewMode: 'page', diffOpen: false });
   },
   reset() {
     set({

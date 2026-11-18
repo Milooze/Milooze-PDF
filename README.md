@@ -95,6 +95,14 @@ du PDF l’ouvre en édition directement sur la page :
 Le détail de l’audit et des choix (limites, solutions, extraits de code, pistes pour les
 polices CFF / Type1 et l’écriture manuscrite) est dans `docs/audit-edition-texte.md`.
 
+**Rechercher et remplacer** (Ctrl/⌘ F, Ctrl+H) — dans tout le document, texte d’origine
+du PDF et texte modifié, sans tenir compte des accents ni de la casse (« batiment » trouve
+« Bâtiment »), options « respecter la casse » et « mot entier » ; résultats surlignés sur
+les pages, liste avec extraits, passage de l’un à l’autre (Entrée, Maj+Entrée, F3).
+Remplacer un résultat ou tous en une seule modification annulable : le texte remplacé
+garde la police, la couleur et la taille de l’occurrence, et sa casse (« BÂTIMENT » →
+« HALL »). Le texte dessiné en traits (certains plans CAO) n’est pas cherchable.
+
 **Typographie** — mise en forme HarfBuzz (ligatures, crénage, alternances contextuelles)
 partagée par l’aperçu, la césure et l’export ; polices incorporées en Type0 / CIDFontType2
 (Identity-H) réduites par `hb-subset` en conservant les identifiants de glyphes, avec

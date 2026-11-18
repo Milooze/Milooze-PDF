@@ -9,6 +9,7 @@ import { getDoc, useDocStore } from '@/state/documentStore';
 import { openFromPicker } from '@/state/fileActions';
 import { deletePagesWithUndo, goToPage, insertBlankAfterActive, insertPdfAfterActive, insertTemplateAfterActive } from '@/state/pageActions';
 import { closeDocument, openSample, saveProjectFile } from '@/state/session';
+import { openSearch } from '@/state/searchStore';
 import { useSettings } from '@/state/settingsStore';
 import { toast } from '@/state/toastStore';
 import { nextZoomStep, useUiStore, type ToolId } from '@/state/uiStore';
@@ -62,6 +63,8 @@ export function getActions(): AppAction[] {
 
     { id: 'undo', label: 'Annuler', group: 'Édition', shortcut: 'Mod+Z', needsDoc: true, run: undo },
     { id: 'redo', label: 'Rétablir', group: 'Édition', shortcut: 'Mod+Shift+Z', needsDoc: true, run: redo },
+    { id: 'search', label: 'Rechercher dans le document', group: 'Édition', shortcut: 'Mod+F', needsDoc: true, keywords: 'trouver chercher find', run: () => openSearch() },
+    { id: 'replace', label: 'Rechercher et remplacer', group: 'Édition', shortcut: 'Mod+H', needsDoc: true, keywords: 'remplacer substituer corriger partout replace', run: () => openSearch(true) },
     { id: 'duplicate', label: 'Dupliquer la sélection', group: 'Édition', shortcut: 'Mod+D', needsDoc: true, run: () => duplicateElements(ui().selectedElementIds) },
     { id: 'delete', label: 'Supprimer la sélection', group: 'Édition', shortcut: 'Del', needsDoc: true, run: () => deleteElements(ui().selectedElementIds) },
 

@@ -50,6 +50,7 @@ import {
 import { NotePopover } from './NotePopover';
 import { PageCanvas } from './PageCanvas';
 import { TextEditor } from './TextEditor';
+import { SearchHighlights } from '@/components/search/SearchPanel';
 
 type Gesture =
   | { type: 'move'; start: Point; orig: { id: string; rect: Rect }[]; key: string; moved: boolean }
@@ -734,6 +735,7 @@ export const PageView = memo(function PageView({ page, pageIndex, total, scale, 
           <PageCanvas pageId={page.id} source={render.source} width={page.width} height={page.height} scale={scale} onRendered={onCanvasRendered} />
           <div className="absolute top-0 left-0 origin-top-left" style={{ width: page.width, height: page.height, transform: `scale(${scale})` }}>
             <ElementsLayer elements={page.elements} editingId={editingId} erased={erasedShown} />
+            <SearchHighlights pageId={page.id} />
 
             {hover?.kind === 'block' && !draft && (
               <div

@@ -20,6 +20,7 @@ import {
   Redo2,
   RotateCw,
   Save,
+  Search,
   Settings2,
   Signature,
   SlidersHorizontal,
@@ -35,6 +36,7 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react';
+import { openSearch } from '@/state/searchStore';
 import { useMemo, useState, type ReactNode } from 'react';
 import { redo, undo } from '@/app/actions';
 import { installApp, useInstall } from '@/app/pwa';
@@ -92,6 +94,9 @@ function MobileTopBar({ onMenu }: { onMenu: () => void }) {
       </div>
       {doc && (
         <>
+          <TouchButton label="Rechercher et remplacer" onClick={() => openSearch()}>
+            <Search className="size-5" />
+          </TouchButton>
           <button
             type="button"
             onClick={() => openDialog('export')}

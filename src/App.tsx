@@ -14,6 +14,7 @@ import { SettingsDialog } from '@/components/dialogs/SettingsDialog';
 import { ShortcutsDialog } from '@/components/dialogs/ShortcutsDialog';
 import { SignatureDialog } from '@/components/dialogs/SignatureDialog';
 import { DiffView } from '@/components/diff/DiffView';
+import { SearchPanel } from '@/components/search/SearchPanel';
 import { EmptyState, LoadingState } from '@/components/empty/EmptyState';
 import { DropOverlay } from '@/components/layout/DropOverlay';
 import { LeftSidebar } from '@/components/layout/LeftSidebar';
@@ -62,6 +63,9 @@ function CenterPane() {
                 <ToolPalette />
               </div>
             )}
+            <div className={cn('pointer-events-none absolute z-40 flex', mobile ? 'inset-x-0 top-2 justify-center' : 'top-3 right-4')}>
+              <SearchPanel />
+            </div>
           </>
         )}
       </motion.div>

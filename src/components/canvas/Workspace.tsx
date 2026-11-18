@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { finalSize } from '@/engine/geometry';
+import { baseToFinalRect, finalSize } from '@/engine/geometry';
 import { useElementSize } from '@/hooks/useElementSize';
 import { useIsMobile } from '@/hooks/useMedia';
 import { cn } from '@/lib/cn';
@@ -222,8 +222,31 @@ export function Workspace() {
     const el = scrollRef.current;
     const item = layout.items.find((i) => i.id === scrollRequest.pageId);
     if (!el || !item) return;
-    const visible = item.top >= el.scrollTop && item.top + Math.min(item.h, el.clientHeight * 0.6) <= el.scrollTop + el.clientHeight;
-    if (!visible) el.scrollTo({ top: Math.max(0, item.top - 24), behavior: 'smooth' });
+    const page = pages.find((p) => p.id === scrollRequest.pageId);
+    if (scrollRequest.rect && page) {
+      // Zone précise (résultat de recherche) : centrée si elle n'est pas déjà bien visible.
+      const r = baseToFinalRect(scrollRequest.rect, page);
+      const slot = el.querySelector<HTMLElement>(`[data-page-slot="${CSS.escape(page.id)}"]`);
+      const pageLeft = slot ? slot.offsetLeft - item.w / 2 : (el.scrollWidth - item.w) / 2;
+      const top = item.top + r.y * scale;
+      const left = pageLeft + r.x * scale;
+      const h = r.h * scale;
+      const w = r.w * scale;
+      const margin = 48;
+      const inY = top >= el.scrollTop + margin && top + h <= el.scrollTop + el.clientHeight - margin;
+      const inX = left >= el.scrollLeft + margin && left + w <= el.scrollLeft + el.clientWidth - margin;
+      if (!inY || !inX) {
+        // Sous le panneau de recherche (en haut à droite) : un peu bas et à gauche du centre.
+        el.scrollTo({
+          top: inY ? el.scrollTop : Math.max(0, top + h / 2 - el.clientHeight * 0.6),
+          left: inX ? el.scrollLeft : Math.max(0, left + w / 2 - el.clientWidth * 0.42),
+          behavior: 'smooth',
+        });
+      }
+    } else {
+      const visible = item.top >= el.scrollTop && item.top + Math.min(item.h, el.clientHeight * 0.6) <= el.scrollTop + el.clientHeight;
+      if (!visible) el.scrollTo({ top: Math.max(0, item.top - 24), behavior: 'smooth' });
+    }
     const t = setTimeout(() => useUiStore.setState({ scrollRequest: null }), 450);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps

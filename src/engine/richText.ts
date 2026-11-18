@@ -242,9 +242,17 @@ export function spliceRich(
       return attrsFromStyle(base, abs, { rise: attrs.rise });
     });
   } else {
-    // Style hérité du dernier caractère visible avant l'insertion, sinon du premier après.
+    // Remplacement d'une plage : style de son premier caractère visible (comme
+    // un traitement de texte). Insertion : style du dernier caractère visible
+    // qui précède, sinon du premier qui suit.
     let inherit: RunAttrs | undefined;
-    for (let k = before.length - 1; k >= 0; k--) {
+    for (let k = a; k < b; k++) {
+      if (!/\s/.test(text[k])) {
+        inherit = old[k];
+        break;
+      }
+    }
+    for (let k = before.length - 1; !inherit && k >= 0; k--) {
       if (!/\s/.test(text[k])) {
         inherit = before[k];
         break;

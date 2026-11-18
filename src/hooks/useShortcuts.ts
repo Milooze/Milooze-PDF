@@ -3,6 +3,7 @@ import { availableActions, redo, undo } from '@/app/actions';
 import { activateTool } from '@/components/canvas/ToolPalette';
 import { isTypingTarget, modKey } from '@/lib/platform';
 import { copySelection, cutSelection, pasteFromEvent } from '@/state/clipboardActions';
+import { closeSearch, nextMatch, openSearch, prevMatch, useSearch } from '@/state/searchStore';
 import { deleteElements, duplicateElements, nudgeElements, rotatePages } from '@/state/commands';
 import { getDoc, useDocStore } from '@/state/documentStore';
 import { openFromPicker } from '@/state/fileActions';
@@ -55,6 +56,24 @@ export function useShortcuts(): void {
       if (mod && key === 'o') {
         e.preventDefault();
         void openFromPicker();
+        return;
+      }
+      // Rechercher (et remplacer) : même depuis un champ ou l'éditeur de texte.
+      if (doc && mod && key === 'f') {
+        e.preventDefault();
+        openSearch(e.shiftKey);
+        return;
+      }
+      if (doc && mod && key === 'h' && !e.shiftKey) {
+        e.preventDefault();
+        openSearch(true);
+        return;
+      }
+      if (doc && key === 'F3') {
+        e.preventDefault();
+        if (!useSearch.getState().open) openSearch();
+        else if (e.shiftKey) prevMatch();
+        else nextMatch();
         return;
       }
       if (typing) return;
@@ -131,7 +150,8 @@ export function useShortcuts(): void {
         return;
       }
       if (key === 'Escape') {
-        if (ui.selectedElementIds.length) ui.selectElements([]);
+        if (useSearch.getState().open) closeSearch();
+        else if (ui.selectedElementIds.length) ui.selectElements([]);
         else if (ui.selectedPageIds.length) ui.setSelectedPages([]);
         else if (ui.tool !== 'select') ui.setTool('select');
         else if (ui.diffOpen) ui.setDiffOpen(false);
