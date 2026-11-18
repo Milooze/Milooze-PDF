@@ -7,7 +7,8 @@ import { inkPaths } from '@/engine/ink';
 import { runStyles } from '@/engine/richText';
 import { canvasMeasurer, layoutText } from '@/engine/textLayout';
 import { useEnsureFonts, useFontVersion } from '@/hooks/useFontVersion';
-import type { PageElement, TextElement, TextStyle } from '@/state/types';
+import { DEFAULT_SCALE, MEASURE_LINE, MEASURE_TEXT, centroid, labelPlacement, measureLabel, measurePoints } from '@/engine/measure';
+import type { MeasureElement, PageElement, PageScale, Point, TextElement, TextStyle } from '@/state/types';
 
 export function textCss(style: TextStyle): React.CSSProperties {
   return {
@@ -145,6 +146,59 @@ const StampBody = memo(function StampBody({ el }: { el: Extract<PageElement, { t
   );
 });
 
+/** Mesure : segment coté (traits d'extrémité) ou surface, avec sa valeur à l'échelle de la page. */
+export const MeasureBody = memo(function MeasureBody({ el, scale, draft }: { el: Pick<MeasureElement, 'kind' | 'points' | 'rect' | 'color'>; scale?: PageScale; draft?: boolean }) {
+  const pts = measurePoints(el);
+  const label = measureLabel(el, scale ?? DEFAULT_SCALE);
+  const tick = 3.2;
+  if (el.kind === 'distance' && pts.length >= 2) {
+    const [a, b] = pts;
+    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const nx = (-(b.y - a.y) / len) * tick;
+    const ny = ((b.x - a.x) / len) * tick;
+    const at = labelPlacement(a, b, MEASURE_TEXT * 0.45);
+    return (
+      <svg className="pointer-events-none absolute top-0 left-0 overflow-visible" width={1} height={1} aria-hidden>
+        <g stroke={el.color} strokeWidth={MEASURE_LINE} strokeLinecap="round" opacity={draft ? 0.85 : 1}>
+          <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} />
+          <line x1={a.x - nx} y1={a.y - ny} x2={a.x + nx} y2={a.y + ny} />
+          <line x1={b.x - nx} y1={b.y - ny} x2={b.x + nx} y2={b.y + ny} />
+        </g>
+        <MeasureText at={at} angle={at.angle} color={el.color} text={label} />
+      </svg>
+    );
+  }
+  const c = centroid(pts);
+  return (
+    <svg className="pointer-events-none absolute top-0 left-0 overflow-visible" width={1} height={1} aria-hidden>
+      <polygon points={pts.map((p) => `${p.x},${p.y}`).join(' ')} fill={el.color} fillOpacity={0.12} stroke={el.color} strokeWidth={MEASURE_LINE} strokeLinejoin="round" />
+      <MeasureText at={c} angle={0} color={el.color} text={label} />
+    </svg>
+  );
+});
+
+function MeasureText({ at, angle, color, text }: { at: Point; angle: number; color: string; text: string }) {
+  return (
+    <text
+      x={at.x}
+      y={at.y}
+      transform={angle ? `rotate(${angle} ${at.x} ${at.y})` : undefined}
+      textAnchor="middle"
+      dominantBaseline="central"
+      fontSize={MEASURE_TEXT}
+      fontWeight={600}
+      fontFamily={cssFontStack('inter')}
+      fill={color}
+      stroke="#FFFFFF"
+      strokeWidth={2.2}
+      paintOrder="stroke"
+      strokeLinejoin="round"
+    >
+      {text}
+    </text>
+  );
+}
+
 /** Tracés : largeur constante (contour) ou variable selon la pression du stylet (remplissage). */
 const InkPaths = memo(function InkPaths({ el }: { el: Extract<PageElement, { type: 'ink' }> }) {
   const { stroke, fill } = useMemo(() => inkPaths(el.strokes, el.rect.w, el.rect.h, el.width), [el.strokes, el.rect.w, el.rect.h, el.width]);
@@ -156,9 +210,11 @@ const InkPaths = memo(function InkPaths({ el }: { el: Extract<PageElement, { typ
   );
 });
 
-export const ElementView = memo(function ElementView({ el, hideText }: { el: PageElement; hideText?: boolean }) {
+export const ElementView = memo(function ElementView({ el, hideText, scale }: { el: PageElement; hideText?: boolean; scale?: PageScale }) {
   const { rect } = el;
   switch (el.type) {
+    case 'measure':
+      return <MeasureBody el={el} scale={scale} />;
     case 'text':
       return <TextBody el={el} hidden={hideText} />;
     case 'markup':
@@ -243,19 +299,22 @@ export const ElementsLayer = memo(function ElementsLayer({
   editingId,
   filter,
   erased,
+  pageScale,
 }: {
   elements: PageElement[];
   editingId?: string | null;
   filter?: (el: PageElement) => boolean;
   /** Blocs dont les glyphes d'origine sont déjà retirés du rendu : pas de masque. */
   erased?: ReadonlySet<string>;
+  /** Échelle de mesure de la page. */
+  pageScale?: PageScale;
 }) {
   const list = filter ? elements.filter(filter) : elements;
   return (
     <>
       {list.map((el) => (el.type === 'text' && !erased?.has(el.id) ? <MaskView key={`m-${el.id}`} el={el} /> : null))}
       {list.map((el) => (
-        <ElementView key={el.id} el={el} hideText={el.id === editingId} />
+        <ElementView key={el.id} el={el} hideText={el.id === editingId} scale={pageScale} />
       ))}
     </>
   );

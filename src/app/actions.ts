@@ -50,6 +50,7 @@ const TOOL_ACTIONS: [ToolId, string, string][] = [
   ['draw', 'Dessin à main levée', 'D'],
   ['signature', 'Signer le document', 'G'],
   ['image', 'Insérer une image', 'I'],
+  ['measure', 'Mesurer (distance, surface)', 'K'],
 ];
 
 export function getActions(): AppAction[] {

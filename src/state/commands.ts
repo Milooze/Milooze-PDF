@@ -18,6 +18,7 @@ import type {
   Margins,
   PageElement,
   PageModel,
+  PageScale,
   PageStatus,
   Rect,
   SourceDoc,
@@ -50,9 +51,23 @@ const ELEMENT_NAMES: Record<PageElement['type'], string> = {
   ink: 'tracé',
   image: 'image',
   shape: 'masque',
+  measure: 'mesure',
 };
 
+/** Règle l'échelle de mesure des pages (plans). */
+export function setPageScale(pageIds: string[], scale: PageScale | null): void {
+  const set = new Set(pageIds);
+  apply(pageIds.length > 1 ? `Échelle de ${pageIds.length} pages` : 'Échelle de la page', (d) => {
+    for (const page of d.pages) {
+      if (!set.has(page.id)) continue;
+      if (scale) page.scale = { ...scale };
+      else delete page.scale;
+    }
+  });
+}
+
 export function elementName(el: PageElement): string {
+  if (el.type === 'measure') return el.kind === 'distance' ? 'mesure de distance' : 'mesure de surface';
   if (el.type === 'markup') return el.kind === 'highlight' ? 'surlignage' : el.kind === 'underline' ? 'soulignement' : 'barré';
   if (el.type === 'ink' && el.signature) return 'signature';
   return ELEMENT_NAMES[el.type];

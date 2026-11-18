@@ -7,6 +7,7 @@ import {
   MessageSquarePlus,
   MousePointer2,
   PenLine,
+  Ruler,
   Signature,
   Square,
   Stamp,
@@ -23,6 +24,7 @@ import { STAMP_PRESETS } from '@/state/factories';
 import { insertImageFromPicker } from '@/state/mediaActions';
 import type { StampPreset } from '@/state/types';
 import { useUiStore, type ToolId } from '@/state/uiStore';
+import { useDocStore } from '@/state/documentStore';
 
 interface ToolDef {
   id: ToolId;
@@ -39,6 +41,7 @@ const GROUPS: ToolDef[][] = [
   [
     { id: 'text', label: 'Texte : modifier ou ajouter', shortcut: 'T', icon: <Type className="size-4" /> },
     { id: 'shape', label: 'Masque (cacher une zone)', shortcut: 'M', icon: <Square className="size-4" /> },
+    { id: 'measure', label: 'Mesurer (distance, surface)', shortcut: 'K', icon: <Ruler className="size-4" /> },
   ],
   [
     { id: 'highlight', label: 'Surligner', shortcut: 'L', icon: <Highlighter className="size-4" /> },
@@ -93,6 +96,41 @@ function ToolButton({ def, active }: { def: ToolDef; active: boolean }) {
   );
 }
 
+/** Options de l'outil Mesure : distance ou surface, échelle de la page active. */
+function MeasureOptions() {
+  const kind = useUiStore((s) => s.toolOptions.measureKind);
+  const setOpts = useUiStore((s) => s.setToolOptions);
+  const activeId = useUiStore((s) => s.activePageId);
+  const label = useDocStore((s) => s.history?.present.pages.find((p) => p.id === activeId)?.scale?.label ?? '1:1');
+  return (
+    <div className="flex items-center gap-1 px-1">
+      {(['distance', 'area'] as const).map((k) => (
+        <button
+          key={k}
+          type="button"
+          onClick={() => setOpts({ measureKind: k })}
+          className={cn('h-7 rounded-md px-2 text-[11.5px] font-medium', kind === k ? 'bg-accent-soft text-accent-fg' : 'text-fg-muted hover:bg-hover')}
+        >
+          {k === 'distance' ? 'Distance' : 'Surface'}
+        </button>
+      ))}
+      <Tooltip content="Échelle du plan et étalonnage (inspecteur de page)" side="top">
+        <button
+          type="button"
+          onClick={() => {
+            const ui = useUiStore.getState();
+            ui.setRightOpen(true);
+            ui.setInspectorTab('page');
+          }}
+          className="h-7 rounded-md px-2 text-[11.5px] text-fg-muted tabular-nums hover:bg-hover"
+        >
+          Échelle {label}
+        </button>
+      </Tooltip>
+    </div>
+  );
+}
+
 export function ToolPalette() {
   const tool = useUiStore((s) => s.tool);
   const opts = useUiStore((s) => s.toolOptions);
@@ -115,7 +153,8 @@ export function ToolPalette() {
           ))}
         </div>
       ))}
-      {(tool === 'stamp' || isMarkup || tool === 'draw') && <div className="mx-1 h-5 w-px bg-line" />}
+      {(tool === 'stamp' || isMarkup || tool === 'draw' || tool === 'measure') && <div className="mx-1 h-5 w-px bg-line" />}
+      {tool === 'measure' && <MeasureOptions />}
       {tool === 'stamp' && (
         <Menu>
           <MenuTrigger asChild>

@@ -58,7 +58,8 @@ import { extractPageText } from '@/engine/text';
 import { canvasMeasurer, layoutText } from '@/engine/textLayout';
 import { hexToUnit } from '@/lib/color';
 import { dataUrlToBytes } from '@/lib/download';
-import type { DocumentModel, ExportSettings, NoteElement, PageElement, PageModel, Rotation, SourceDoc, TextStyle } from '@/state/types';
+import type { DocumentModel, ExportSettings, MeasureElement, NoteElement, PageElement, PageModel, PageScale, Point, Rotation, SourceDoc, TextStyle } from '@/state/types';
+import { DEFAULT_SCALE, MEASURE_LINE, MEASURE_TEXT, centroid, labelPlacement, measureLabel, measurePoints } from '@/engine/measure';
 import { recompressImages, type CompressionStats } from './compress';
 import { PdfTextWriter, type FontSpec } from './fontWriter';
 import { ocrCanvas, ocrSourcePage, type OcrWord } from './ocr';
@@ -155,6 +156,8 @@ interface DrawCtx {
   writer: PdfTextWriter;
   /** Blocs dont le texte d'origine a été effacé nativement (pas d'aplat). */
   nativeErased: Set<string>;
+  /** Échelle de mesure de la page. */
+  pageScale?: PageScale;
 }
 
 function withMatrix(page: PDFPage, m: Matrix, draw: () => void) {
@@ -201,8 +204,18 @@ function roundedRectPath(x: number, y: number, w: number, h: number, r: number):
   return `M${x + rr} ${y}H${x + w - rr}Q${x + w} ${y} ${x + w} ${y + rr}V${y + h - rr}Q${x + w} ${y + h} ${x + w - rr} ${y + h}H${x + rr}Q${x} ${y + h} ${x} ${y + h - rr}V${y + rr}Q${x} ${y} ${x + rr} ${y}Z`;
 }
 
+/** Style des étiquettes de mesure (même rendu qu'à l'écran). */
+const MEASURE_STYLE: TextStyle = { fontFamily: 'inter', fontWeight: 600, italic: false, fontSize: MEASURE_TEXT, lineHeight: 1, letterSpacing: 0, color: '#000000', align: 'left' };
+
 /** Recense les textes d'un élément (polices) et prépare ses images. */
-function collectElement(doc: PDFDocument, el: PageElement, styles: Map<string, FontStyle>, texts: [FontStyle, string, number][], images: Map<string, Promise<PDFImage>>): void {
+function collectElement(
+  doc: PDFDocument,
+  el: PageElement,
+  styles: Map<string, FontStyle>,
+  texts: [FontStyle, string, number][],
+  images: Map<string, Promise<PDFImage>>,
+  pageScale?: PageScale,
+): void {
   const need = (style: TextStyle, text: string) => {
     styles.set(variantKey(style.fontFamily, style.fontWeight, style.italic), style);
     texts.push([style, text, style.letterSpacing]);
@@ -219,6 +232,8 @@ function collectElement(doc: PDFDocument, el: PageElement, styles: Map<string, F
     const layout = stampLayout(el);
     need(layout.label.style, layout.label.text);
     if (layout.meta) need(layout.meta.style, layout.meta.text);
+  } else if (el.type === 'measure') {
+    need(MEASURE_STYLE, measureLabel(el, pageScale ?? DEFAULT_SCALE));
   } else if (el.type === 'image' && !images.has(el.dataUrl)) {
     const bytes = dataUrlToBytes(el.dataUrl);
     images.set(el.dataUrl, el.mime === 'image/png' ? doc.embedPng(bytes) : doc.embedJpg(bytes));
@@ -303,6 +318,10 @@ function drawElement(ctx: DrawCtx, el: PageElement, images: Map<string, PDFImage
       if (fill) page.drawSvgPath(fill, { x: r.x, y: H - r.y, color: pdfColor(el.color), opacity: el.opacity, borderWidth: 0 });
       return;
     }
+    case 'measure': {
+      drawMeasure(ctx, el);
+      return;
+    }
     case 'image': {
       const img = images.get(el.dataUrl);
       if (!img) return;
@@ -320,8 +339,54 @@ function drawElement(ctx: DrawCtx, el: PageElement, images: Map<string, PDFImage
   }
 }
 
+/** Mesure : segment coté ou surface, étiquette sur fond blanc (comme à l'écran). */
+function drawMeasure(ctx: DrawCtx, el: MeasureElement): void {
+  const { page, H } = ctx;
+  const color = pdfColor(el.color);
+  const pts = measurePoints(el);
+  const label = measureLabel(el, ctx.pageScale ?? DEFAULT_SCALE);
+  const style = { ...MEASURE_STYLE, color: el.color };
+  let at: { x: number; y: number; angle: number };
+  if (el.kind === 'distance') {
+    const [a, b] = pts;
+    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const tick = 3.2;
+    const nx = (-(b.y - a.y) / len) * tick;
+    const ny = ((b.x - a.x) / len) * tick;
+    const seg = (p: Point, q: Point) => page.drawLine({ start: { x: p.x, y: H - p.y }, end: { x: q.x, y: H - q.y }, thickness: MEASURE_LINE, color, lineCap: LineCapStyle.Round });
+    seg(a, b);
+    seg({ x: a.x - nx, y: a.y - ny }, { x: a.x + nx, y: a.y + ny });
+    seg({ x: b.x - nx, y: b.y - ny }, { x: b.x + nx, y: b.y + ny });
+    at = labelPlacement(a, b, MEASURE_TEXT * 0.45);
+  } else {
+    const d = `M${pts.map((p) => `${p.x} ${p.y}`).join(' L')} Z`;
+    page.drawSvgPath(d, { x: 0, y: H, color, opacity: 0.12, borderColor: color, borderWidth: MEASURE_LINE });
+    at = { ...centroid(pts), angle: 0 };
+  }
+  // Fond blanc sous l'étiquette, tourné comme elle.
+  const spec = fontSpecFor(style);
+  const w = ctx.writer.widthOf(spec, label, style.fontSize) + 2;
+  const h = style.fontSize * 1.15;
+  const th = (-at.angle * Math.PI) / 180;
+  const cx = at.x;
+  const cy = H - at.y;
+  page.drawRectangle({
+    x: cx + (-w / 2) * Math.cos(th) - (-h / 2) * Math.sin(th),
+    y: cy + (-w / 2) * Math.sin(th) + (-h / 2) * Math.cos(th),
+    width: w,
+    height: h,
+    rotate: degrees(-at.angle),
+    color: rgb(1, 1, 1),
+    opacity: 0.85,
+  });
+  const { ascent, descent } = canvasMeasurer.metrics(style);
+  drawLine(ctx, label, at.x - w / 2, at.y, style, 1, at.angle, { cx: at.x, cy: at.y, w: w - 2, asc: ascent, desc: descent });
+}
+
 function includeElement(el: PageElement, s: ExportSettings, nativeNotes: boolean): boolean {
   switch (el.type) {
+    case 'measure':
+      return s.includeMarkup;
     case 'note':
       return s.includeComments && !nativeNotes;
     case 'markup':
@@ -544,7 +609,12 @@ export async function composePdf(model: DocumentModel, sources: Record<string, S
     const fallback = parsePdfFamilyId(st.fontFamily)?.fallback;
     if (fallback) preload.set(variantKey(fallback, st.fontWeight, st.italic), { fontFamily: fallback, fontWeight: nearestWeight(fallback, st.fontWeight), italic: st.italic });
   };
-  for (const pm of model.pages) for (const el of pm.elements) if (el.type === 'text') for (const st of runStyles(el.style, el.runs)) need(st);
+  for (const pm of model.pages) {
+    for (const el of pm.elements) {
+      if (el.type === 'text') for (const st of runStyles(el.style, el.runs)) need(st);
+      if (el.type === 'measure') need(MEASURE_STYLE);
+    }
+  }
   preload.set(variantKey('inter', 700, false), { fontFamily: 'inter', fontWeight: 700, italic: false });
   preload.set(variantKey('inter', 500, false), { fontFamily: 'inter', fontWeight: 500, italic: false });
   preload.set(variantKey('inter', 400, false), ocrStyle);
@@ -559,7 +629,7 @@ export async function composePdf(model: DocumentModel, sources: Record<string, S
     ),
   );
   model.pages.forEach((pm, i) => {
-    for (const el of pageDrawables[i]) collectElement(out, el, styles, texts, imagePromises);
+    for (const el of pageDrawables[i]) collectElement(out, el, styles, texts, imagePromises, pm.scale);
     if (settings.applyBranding || settings.applyWatermark) {
       const f = finalSize(pm);
       const layout = brandingLayout(model.branding, tokenContext(i, total, tokenDoc, opts.fileName, now), f.w, f.h, {
@@ -646,7 +716,7 @@ export async function composePdf(model: DocumentModel, sources: Record<string, S
     pdfPage.node.normalize();
     pdfPage.node.wrapContentStreams(out.context.getPushGraphicsStateContentStream(), out.context.getPopGraphicsStateContentStream());
 
-    const ctx: DrawCtx = { doc: out, page: pdfPage, H: pm.height, writer, nativeErased };
+    const ctx: DrawCtx = { doc: out, page: pdfPage, H: pm.height, writer, nativeErased, pageScale: pm.scale };
     const m = displayToUserMatrix(geo.base, geo.view);
 
     // Couche OCR invisible.

@@ -58,6 +58,7 @@ import type {
 import { useUiStore } from '@/state/uiStore';
 import { useFontVersion } from '@/hooks/useFontVersion';
 import { AiRevisionBox } from './AiRevisionBox';
+import { MeasureInspector } from './MeasureInspector';
 
 const WEIGHT_LABEL: Record<number, string> = { 400: 'Normal', 500: 'Medium', 600: 'Semi-gras', 700: 'Gras' };
 
@@ -646,6 +647,7 @@ const TITLES: Record<PageElement['type'], { title: string; icon: ReactNode }> = 
   ink: { title: 'Tracé', icon: null },
   image: { title: 'Image', icon: null },
   shape: { title: 'Masque', icon: null },
+  measure: { title: 'Mesure', icon: null },
 };
 
 export function ElementInspector({ ids }: { ids: string[] }) {
@@ -713,6 +715,7 @@ export function ElementInspector({ ids }: { ids: string[] }) {
       {el.type === 'ink' && <InkInspector el={el} />}
       {el.type === 'image' && <ImageInspector el={el} />}
       {el.type === 'shape' && <ShapeInspector el={el} />}
+      {el.type === 'measure' && <MeasureInspector el={el} page={page} />}
       <GeometrySection el={el} page={page} />
     </div>
   );

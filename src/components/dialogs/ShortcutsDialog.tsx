@@ -42,6 +42,7 @@ const GROUPS: { title: string; items: [string, string][] }[] = [
       ['Main', 'H'],
       ['Texte', 'T'],
       ['Masque', 'M'],
+      ['Mesure (distance, surface)', 'K'],
       ['Surligner', 'L'],
       ['Souligner', 'U'],
       ['Barrer', 'X'],

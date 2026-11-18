@@ -36,6 +36,14 @@ export function handlePoint(r: Rect, h: Handle): Point {
 export function handlesFor(el: PageElement): Handle[] {
   if (el.locked || el.type === 'note') return [];
   if (el.type === 'text') return ['w', 'e'];
+  if (el.type === 'measure' && el.kind === 'distance') {
+    // Une poignée par extrémité du segment : la faire glisser déplace ce point seul.
+    return el.points.map(([nx, ny]) => {
+      const v = ny < 0.25 ? 'n' : ny > 0.75 ? 's' : '';
+      const h = nx < 0.25 ? 'w' : nx > 0.75 ? 'e' : '';
+      return (v + h || 'e') as Handle;
+    });
+  }
   return HANDLES;
 }
 
@@ -90,6 +98,14 @@ export function hitElement(elements: PageElement[], p: Point, tolerance: number)
     const el = elements[i];
     const r = { x: el.rect.x - tolerance, y: el.rect.y - tolerance, w: el.rect.w + tolerance * 2, h: el.rect.h + tolerance * 2 };
     if (!rectContainsPoint(r, p)) continue;
+    if (el.type === 'measure' && el.kind === 'distance') {
+      // Segment : contact le long du trait seulement.
+      const [a, b] = el.points.map(([nx, ny]) => ({ x: el.rect.x + nx * el.rect.w, y: el.rect.y + ny * el.rect.h }));
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const t = dx || dy ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy))) : 0;
+      if (Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy)) > tolerance + 3) continue;
+    }
     if (el.type === 'markup') {
       const onPart = el.parts.some((part) => {
         const pr = denormalizeRect(part, el.rect);

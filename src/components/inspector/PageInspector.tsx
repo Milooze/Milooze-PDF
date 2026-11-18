@@ -4,6 +4,7 @@ import {
   Copy,
   Crop,
   FileText,
+  Ruler,
   FilePlus2,
   Highlighter,
   ImageIcon,
@@ -30,6 +31,7 @@ import { THIN_TEXT_LAYER, usePageText } from '@/hooks/usePageText';
 import { usePageForms } from '@/hooks/usePageForms';
 import { clearFormValues } from '@/state/formActions';
 import { Switch } from '@/components/ui/Field';
+import { PageScaleSection } from './MeasureInspector';
 import { cn } from '@/lib/cn';
 import { formatPageSize } from '@/lib/format';
 import { addElement, elementName, insertBlankPage, rotatePages, setPageCrop, setPageStatus } from '@/state/commands';
@@ -112,6 +114,7 @@ const ICONS: Record<PageElement['type'], ReactNode> = {
   ink: <PenLine className="size-3.5" />,
   image: <ImageIcon className="size-3.5" />,
   shape: <Square className="size-3.5" />,
+  measure: <Ruler className="size-3.5" />,
 };
 
 function describe(el: PageElement): string {
@@ -291,6 +294,8 @@ export function PageInspector() {
       <FormSection page={page} />
 
       <PageAiSection page={page} />
+
+      <PageScaleSection page={page} />
 
       <Section title="Statut de relecture">
         <Segmented

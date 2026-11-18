@@ -13,7 +13,8 @@ export type ToolId =
   | 'draw'
   | 'signature'
   | 'shape'
-  | 'image';
+  | 'image'
+  | 'measure';
 
 export type ViewMode = 'page' | 'grid';
 export type FitMode = 'none' | 'width' | 'page';
@@ -54,6 +55,7 @@ export interface ToolOptions {
   stampLabel: string;
   shapeFill: string;
   snapToText: boolean;
+  measureKind: 'distance' | 'area';
 }
 
 interface UiState {
@@ -120,6 +122,7 @@ const initialToolOptions: ToolOptions = {
   stampLabel: 'VALIDÉ',
   shapeFill: '#FFFFFF',
   snapToText: true,
+  measureKind: 'distance',
 };
 
 export const useUiStore = create<UiState>()((set, get) => ({

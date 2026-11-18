@@ -40,7 +40,7 @@ export const PageThumb = memo(function PageThumb({
         <div className="absolute" style={{ left: -page.crop.left * scale, top: -page.crop.top * scale, width: page.width * scale, height: page.height * scale }}>
           <ThumbCanvas source={render.source} width={page.width} height={page.height} displayWidth={page.width * scale} onRendered={onRendered} />
           <div className="absolute top-0 left-0 origin-top-left" style={{ width: page.width, height: page.height, transform: `scale(${scale})` }}>
-            <ElementsLayer elements={page.elements} erased={erased} />
+            <ElementsLayer elements={page.elements} erased={erased} pageScale={page.scale} />
           </div>
         </div>
       </div>

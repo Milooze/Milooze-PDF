@@ -210,6 +210,25 @@ export interface ShapeElement extends ElementBase {
   strokeWidth: number;
 }
 
+export type MeasureUnit = 'mm' | 'cm' | 'm';
+
+/** Échelle de mesure d'une page (plan) : millimètres réels par point PDF. */
+export interface PageScale {
+  mmPerPt: number;
+  unit: MeasureUnit;
+  /** « 1:50 », « Étalonnée (≈ 1:48,6) ». */
+  label: string;
+}
+
+/** Mesure posée sur la page : distance (segment) ou surface (polygone). */
+export interface MeasureElement extends ElementBase {
+  type: 'measure';
+  kind: 'distance' | 'area';
+  /** Points normalisés (0–1) dans `rect`. */
+  points: [number, number][];
+  color: string;
+}
+
 export type PageElement =
   | TextElement
   | MarkupElement
@@ -217,7 +236,8 @@ export type PageElement =
   | StampElement
   | InkElement
   | ImageElement
-  | ShapeElement;
+  | ShapeElement
+  | MeasureElement;
 
 export type ElementType = PageElement['type'];
 
@@ -240,6 +260,8 @@ export interface PageModel {
   status: PageStatus;
   label: string | null;
   elements: PageElement[];
+  /** Échelle des mesures (plans) ; absente : 1:1 (dimensions du papier). */
+  scale?: PageScale;
 }
 
 export interface BandContent {

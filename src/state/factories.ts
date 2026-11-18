@@ -1,5 +1,6 @@
 import { uid } from '@/lib/id';
 import { stripExtension } from '@/lib/format';
+import { measureFrame } from '@/engine/measure';
 import type {
   Branding,
   DocumentModel,
@@ -9,8 +10,10 @@ import type {
   Margins,
   MarkupElement,
   MarkupKind,
+  MeasureElement,
   NoteElement,
   PageModel,
+  Point,
   Rect,
   ShapeElement,
   SourceDoc,
@@ -238,6 +241,12 @@ export function createImage(
     naturalHeight: img.height,
     opacity: 1,
   };
+}
+
+/** Mesure (distance ou surface) à partir de points de la page. */
+export function createMeasure(kind: MeasureElement['kind'], pts: Point[], author: string, color = '#E11D48'): MeasureElement {
+  const { rect, points } = measureFrame(pts);
+  return { ...base(rect, author), type: 'measure', kind, points, color };
 }
 
 export function createShape(rect: Rect, author: string, fill = '#FFFFFF', stroke: string | null = null): ShapeElement {

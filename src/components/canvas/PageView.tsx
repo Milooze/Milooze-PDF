@@ -23,7 +23,7 @@ import { MOD_LABEL, isTypingTarget, modKey } from '@/lib/platform';
 import { copyText } from '@/state/clipboardActions';
 import { addElement, deleteElements, setElementRects, updateElement } from '@/state/commands';
 import { useDocStore } from '@/state/documentStore';
-import { createInk, createMarkup, createNote, createShape, createStamp, createText } from '@/state/factories';
+import { createInk, createMarkup, createMeasure, createNote, createShape, createStamp, createText } from '@/state/factories';
 import { authorName, useSettings } from '@/state/settingsStore';
 import { autoHeight, textElementFromBlock, textOverflow } from '@/state/textOps';
 import { toast } from '@/state/toastStore';
@@ -31,7 +31,8 @@ import type { Branding, DocumentModel, PageElement, PageModel, Point, Rect, Text
 import { useUiStore } from '@/state/uiStore';
 import { PageProposals } from '@/components/ai/PageProposals';
 import { BrandingLayer } from './BrandingLayer';
-import { ElementsLayer } from './ElementView';
+import { ElementsLayer, MeasureBody } from './ElementView';
+import { measureFrame, snapAngle } from '@/engine/measure';
 import {
   HANDLE_CURSOR,
   handlePoint,
@@ -59,6 +60,7 @@ type Gesture =
   | { type: 'marquee'; start: Point; additive: boolean }
   | { type: 'markup'; kind: 'highlight' | 'underline' | 'strike'; start: Point }
   | { type: 'shape'; start: Point }
+  | { type: 'measure'; start: Point; kind: 'distance' | 'area' }
   | { type: 'textbox'; start: Point }
   | { type: 'ink'; points: InkPoint[]; pointerId: number; live: LiveInk }
   | { type: 'erase'; ids: Set<string>; pointerId: number }
@@ -66,6 +68,7 @@ type Gesture =
 
 type Draft =
   | { type: 'rect'; rect: Rect; style: 'marquee' | 'shape' | 'textbox' }
+  | { type: 'measure'; kind: 'distance' | 'area'; pts: Point[] }
   | { type: 'markup'; kind: 'highlight' | 'underline' | 'strike'; parts: Rect[] };
 
 type Hover = { kind: 'element'; id: string } | { kind: 'block'; block: TextBlock } | { kind: 'handle'; handle: Handle } | null;
@@ -82,11 +85,17 @@ interface Props {
 
 const DRAG_THRESHOLD_PX = 3;
 
+/** Points d'une mesure en cours : segment (angle contraint avec Maj) ou rectangle. */
+function measureGesturePoints(a: Point, b: Point, kind: 'distance' | 'area', snap: boolean): Point[] {
+  if (kind === 'distance') return [a, snap ? snapAngle(a, b) : b];
+  return [a, { x: b.x, y: a.y }, b, { x: a.x, y: b.y }];
+}
+
 /** Point de tracé (pt) avec pression du stylet. */
 type InkPoint = Point & { p?: number };
 
 /** Outils où, une fois un stylet détecté, le doigt fait défiler au lieu de dessiner. */
-const STYLUS_TOOLS = new Set(['draw', 'highlight', 'underline', 'strike', 'shape']);
+const STYLUS_TOOLS = new Set(['draw', 'highlight', 'underline', 'strike', 'shape', 'measure']);
 
 /**
  * Tracé en direct à faible latence : canvas « désynchronisé » (rendu hors du
@@ -430,6 +439,11 @@ export const PageView = memo(function PageView({ page, pageIndex, total, scale, 
       gesture.current = { type: 'shape', start: p };
       return;
     }
+    if (tool === 'measure') {
+      gesture.current = { type: 'measure', start: clampPoint(p), kind: toolOptions.measureKind };
+      e.preventDefault();
+      return;
+    }
     if (tool === 'draw') {
       const live = inkHostRef.current ? createLiveInk(inkHostRef.current, page.width, page.height, scale, toolOptions.inkColor) : null;
       if (!live) return;
@@ -508,6 +522,10 @@ export const PageView = memo(function PageView({ page, pageIndex, total, scale, 
         setDraft({ type: 'markup', kind: g.kind, parts });
         break;
       }
+      case 'measure': {
+        setDraft({ type: 'measure', kind: g.kind, pts: measureGesturePoints(g.start, clampPoint(p), g.kind, e.shiftKey) });
+        break;
+      }
       case 'ink': {
         // Avec pointerrawupdate, les échantillons arrivent par l'écouteur natif.
         if (!RAW_UPDATES) appendInk(e.nativeEvent);
@@ -556,6 +574,25 @@ export const PageView = memo(function PageView({ page, pageIndex, total, scale, 
         const r = rectFromPoints(g.start, p);
         const hits = page.elements.filter((el) => rectsIntersect(el.rect, r)).map((el) => el.id);
         ui.selectElements(g.additive ? [...new Set([...selectedIds, ...hits])] : hits, page.id);
+        break;
+      }
+      case 'measure': {
+        if (isClick(g.start)) {
+          toast.info('Mesurer', g.kind === 'distance' ? 'Glissez d’un point à l’autre pour mesurer une distance (Maj : angle droit).' : 'Glissez en diagonale pour mesurer la surface d’un rectangle.');
+          return;
+        }
+        const pts = measureGesturePoints(g.start, p, g.kind, e.shiftKey);
+        addElement(page.id, createMeasure(g.kind, pts, author), g.kind === 'distance' ? 'Mesurer une distance' : 'Mesurer une surface', { select: false });
+        // Première mesure d'une page sans échelle : comment obtenir des valeurs réelles.
+        if (!page.scale && !page.elements.some((el) => el.type === 'measure')) {
+          toast.info('Échelle 1:1 (papier)', 'Pour des valeurs réelles, choisissez l’échelle du plan dans l’inspecteur de page, ou sélectionnez une mesure posée sur une cote connue et saisissez sa valeur.', {
+            label: 'Régler l’échelle',
+            run: () => {
+              ui.setRightOpen(true);
+              ui.setInspectorTab('page');
+            },
+          });
+        }
         break;
       }
       case 'shape': {
@@ -690,6 +727,7 @@ export const PageView = memo(function PageView({ page, pageIndex, total, scale, 
         return 'copy';
       case 'draw':
       case 'shape':
+      case 'measure':
         return 'crosshair';
       default:
         return 'default';
@@ -736,7 +774,7 @@ export const PageView = memo(function PageView({ page, pageIndex, total, scale, 
           <PageCanvas pageId={page.id} source={render.source} width={page.width} height={page.height} scale={scale} onRendered={onCanvasRendered} />
           <div className="absolute top-0 left-0 origin-top-left" style={{ width: page.width, height: page.height, transform: `scale(${scale})` }}>
             <FormLayer page={page} />
-            <ElementsLayer elements={page.elements} editingId={editingId} erased={erasedShown} />
+            <ElementsLayer elements={page.elements} editingId={editingId} erased={erasedShown} pageScale={page.scale} />
             <SearchHighlights pageId={page.id} />
 
             {hover?.kind === 'block' && !draft && (
@@ -834,6 +872,9 @@ export const PageView = memo(function PageView({ page, pageIndex, total, scale, 
               );
             })}
 
+            {draft?.type === 'measure' && draft.pts.length >= 2 && (
+              <MeasureBody el={{ kind: draft.kind, color: '#E11D48', ...measureFrame(draft.pts) }} scale={page.scale} draft />
+            )}
             {draft?.type === 'rect' && (
               <div
                 className="pointer-events-none absolute"

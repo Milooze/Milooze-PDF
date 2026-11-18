@@ -134,6 +134,12 @@ Caladea ≈ Cambria, plus Inter, Roboto, Open Sans, Lato, Source Serif 4, JetBra
 - Repli serveur (`fallbacks: "default"`) sur les modèles qui le permettent, effort
   `medium`, gestion des refus et des erreurs d’API.
 
+**Mesures sur plan** (outil Mesure, K) — distance (Maj : angle droit) et surface d’un
+rectangle, posées sur la page avec leur valeur ; échelle par page (1:50, 1:100…,
+mm / cm / m, applicable à tout le document) ou **étalonnage sur une cote connue** (on
+mesure la cote « 7718 », on saisit sa valeur, toutes les mesures de la page suivent) ;
+mesures exportées dans le PDF.
+
 **Relecture** — surlignage / soulignement / barré accrochés aux lignes, notes,
 tampons, dessin, signatures, images, masques ; pages (réorganisation, insertion,
 rotation, recadrage) ; image de marque (en-têtes, pieds, numérotation, filigrane).
