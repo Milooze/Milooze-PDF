@@ -1,0 +1,7 @@
+# Versions testées : pymupdf 2.2, fonttools 4.69, numpy 2.5, pillow 13.0, pypdfium2 5.14
+pymupdf>=2.2
+fonttools>=4.50
+# Utilisés uniquement par bench.py (comparaison des rendus MuPDF / PDFium)
+numpy>=1.26
+pillow>=10.0
+pypdfium2>=4.30
