@@ -8,6 +8,11 @@ Ce dossier contient un moteur Python, `pdf_text_engine.py`, qui fait deux choses
 2. Il **réécrit** une ligne modifiée. Tout ce qui n'a pas changé reste **identique à l'original**,
    et ce qui a changé est écrit dans la même police.
 
+Un deuxième module, `pdf_elements.py`, va plus loin : il modifie **n'importe quel élément** de
+la page (texte, tracés, images) en ne touchant que les opérateurs concernés. Il sait aussi
+recomposer un paragraphe sur plusieurs lignes et faire remonter ce qui suit. Voir le
+[§ 7](#7-modifier-tous-les-éléments-dune-page--pdf_elementspy).
+
 `bench.py` mesure objectivement le résultat. Il compare l'original et le PDF modifié avec deux
 moteurs de rendu différents : MuPDF, et PDFium, le moteur de Chrome. PDFium place les caractères
 comme Acrobat et pdf.js.
@@ -176,16 +181,173 @@ les polices de votre charte graphique.
 - **Polices Type3 sans nom** (Chrome en produit pour certaines polices OpenType) : les glyphes
   existants sont réutilisés. Un caractère absent est complété par une police approchante, mise à
   l'échelle, et c'est signalé dans `engine.warnings`.
-- **Une ligne à la fois** : un paragraphe n'est pas encore recomposé sur plusieurs lignes quand le
-  texte devient plus long.
+- **Une ligne à la fois** : `pdf_text_engine.py` ne recompose pas un paragraphe sur plusieurs
+  lignes. `pdf_elements.py` le fait (§ 7).
 - **Non testé pour l'instant** :
   - pages pivotées et texte vertical ;
   - texte dans un masque ou un groupe de transparence ;
   - écritures complexes comme l'arabe ou les écritures indiennes (il faudrait HarfBuzz pour placer
     les nouveaux glyphes).
-- **Structure du flux** : l'effacement passe par la rédaction MuPDF, qui réécrit le flux de la
-  page. Les positions du reste de la page sont vérifiées identiques, mais la structure interne du
-  flux change.
+- **Structure du flux** : dans `pdf_text_engine.py`, l'effacement passe par la rédaction MuPDF,
+  qui réécrit le flux de la page. Les positions du reste de la page sont vérifiées identiques, mais
+  la structure interne du flux change. `pdf_elements.py` n'a pas ce défaut : le reste du flux est
+  recopié octet pour octet.
+
+## 7. Modifier tous les éléments d'une page : `pdf_elements.py`
+
+### Le problème
+
+Modifier un vrai document, comme un CV, ne se limite pas à remplacer une ligne. Il faut aussi
+déplacer un bloc, supprimer un paragraphe et faire remonter la suite, recomposer un texte plus
+long sur plusieurs lignes, recolorer, ou changer une photo.
+
+Les scripts de retouche de CV du dépôt `alternance` montrent ce qu'on fait faute d'outil.
+`apply_edits.py` (198 lignes) découpe le flux de la page par recherche de chaînes exactes
+(`content.index('... BT 1 0 0 1 20 593.8898')`). Les noms de polices (`F3+0`), d'états graphiques
+(`gRLs10`), les couleurs et les coordonnées y sont écrits en dur, et toute la colonne de gauche est
+recomposée à la main. La moindre retouche du PDF source casse le script, et chaque nouvelle
+modification demande de relire le flux.
+
+### Le principe : travailler au niveau des opérateurs
+
+1. **Découpage.** Le flux de la page est découpé en opérateurs, et chacun garde ses octets exacts.
+2. **Interprétation.** Le flux est rejoué en suivant l'état graphique : matrice `cm`, couleurs,
+   épaisseur, opacité, découpe, et état du texte (`Tf`, `Tc`, `Tw`, `Tz`, `TL`, `Tr`, `Ts`, `Tm`).
+   Chaque opérateur d'affichage devient un **élément** avec son emprise : un morceau de texte, un
+   tracé, une image (`Do` ou image en ligne), un formulaire, un dégradé ou une découpe.
+3. **Lignes et paragraphes.** Les morceaux de texte sont regroupés en lignes (même ligne de base),
+   puis en paragraphes (même police, interligne régulier, même bord gauche), avec leurs puces.
+   Le module détecte l'alignement (gauche, droite, justifié), la largeur de colonne (filets,
+   lignes voisines) et les retours à la ligne forcés.
+4. **Modification ciblée.** Seuls les opérateurs des éléments concernés changent. **Tout le reste
+   du flux est recopié octet pour octet.**
+
+| Opération | Ce qui est écrit dans le flux |
+|---|---|
+| Déplacer ou agrandir un tracé | coordonnées réécrites (`re` devient `m l l l h` si la transformation tourne) |
+| Déplacer une image, un formulaire, un dégradé | opérateur entouré de `q … cm … Q` |
+| Déplacer un bloc de texte | `Tm` multipliés ; si le bloc `BT` est partagé, positions rendues absolues |
+| Supprimer | opérateur retiré ; si le texte suivant en dépend, il est remplacé par un simple décalage `[n] TJ` |
+| Recolorer | couleur posée avant l'opérateur, puis l'ancienne restaurée après |
+| Remplacer une image | nouvel objet image à la place de l'ancien (même nom, même place) |
+| Réécrire un paragraphe | lignes inchangées gardées telles quelles ; les autres sont écrites dans les polices d'origine |
+| Faire remonter la suite (`flow`) | ce qui est sous le paragraphe, dans sa colonne, est déplacé de la différence de hauteur |
+
+Les découpes (`W n`) dont tout le contenu est sélectionné suivent ce contenu. Une photo garde
+ainsi son masque rond.
+
+### Réécrire un paragraphe à l'identique
+
+- Le style de chaque caractère vient de l'ancien texte : les caractères inchangés gardent le leur,
+  et un caractère inséré prend celui de son voisin. Une ligne qui mêle gras, italique et couleurs
+  garde donc sa mise en forme.
+- Le paragraphe est recomposé avec les **largeurs réelles des polices**. Une ligne identique à
+  l'original garde sa largeur d'origine, crénage compris : elle se recoupe donc au même endroit.
+- Les paires de caractères inchangées gardent leur écart d'origine. Cela vaut pour le crénage,
+  les espaces implicites et l'espacement de justification.
+- Le nouveau texte est repositionné (`Tm` absolu) là où l'original repositionnait, et seulement
+  là. MuPDF, qui arrondit les largeurs, et PDFium, qui ne les arrondit pas, placent donc chaque
+  glyphe comme sur l'original.
+- **Cas particuliers conservés :**
+  - les ligatures marquées `/ActualText` (« ﬁ » lu « fi ») gardent leur glyphe et leur texte ;
+  - les espaces qui ne sont qu'un saut de position (polices Type3 de Chrome) restent des sauts ;
+  - les opérateurs qui n'affichent qu'une espace suivent leur ligne ;
+  - les espaces multiples (« a  ·  b ») sont conservés.
+- Les nouveaux glyphes suivent la même chaîne de polices que `pdf_text_engine.py` (§ 2) : objet
+  police d'origine, programme embarqué, police complète installée, puis substitut. Les cas
+  approchants sont signalés dans `ed.warnings`.
+
+### Résultats mesurés
+
+Commande utilisée :
+
+```bash
+python bench_elements.py samples/*.pdf out
+```
+
+On peut ajouter d'autres PDF en arguments : ils reçoivent les tests génériques. Le CV du dépôt
+`alternance` a été testé ainsi.
+
+| Test (4 PDF de test + 1 CV) | Résultat |
+|---|---|
+| Relecture puis réécriture sans modification | flux identique **octet pour octet** (5/5) |
+| Chaque paragraphe réécrit avec son propre texte (67 paragraphes) | aucun opérateur modifié |
+| Chaque paragraphe **régénéré de force** (toutes ses lignes réécrites) | mêmes glyphes ; écart **0,0000 pt** dans MuPDF et dans PDFium |
+| 18 modifications réelles : déplacer, supprimer + remonter, recolorer, recomposer un justifié, date alignée à droite, morceau d'un `BT` partagé, tracé, police Type3, CID, Type1, polices standard, image | texte attendu relu ; **hors de la zone modifiée, 0 caractère déplacé et 0 pixel changé**, dans MuPDF et dans PDFium |
+| Révision réelle du CV : `apply_edits.py` (198 lignes) réécrit en `apply_edits_v2.py` (73 lignes déclaratives) | 2 804 caractères identiques au résultat du script d'origine (≤ 0,00006 pt) ; 160 tracés identiques (≤ 0,0005 pt) ; même image au même endroit |
+
+Le banc renvoie le code de sortie 1 au moindre écart.
+
+![avant / après](out/elements_avant_apres.png)
+
+*À gauche l'original, à droite le résultat. Le reste de chaque page est inchangé au pixel près.*
+
+### Utilisation
+
+```python
+from pdf_elements import PdfEditor
+
+ed = PdfEditor("cv.pdf")
+pg = ed[0]
+pg.find("Étudiant en 3e année").set_text("Nouveau profil…", flow=True)  # recompose + remonte la suite
+pg.find("Habitué aux environnements").delete(flow=True)
+pg.set_line("Lyon, le 3", "Marseille, le 14 décembre 2026")          # une seule ligne, alignement gardé
+pg.find("Objet").elements.set_color((0.1, 0.5, 0.2))
+pg.select(rect=(10, 400, 180, 600)).move(dy=12)                      # tout ce qui est dans un rectangle
+photo = pg.images[0]
+photo.replace("photo.png")
+photo.as_selection().scale(0.95)
+ed.save("cv_modifie.pdf")
+print(ed.warnings)
+```
+
+- `pg.find(texte)` renvoie le paragraphe qui contient ce texte (`pg.find_all` les renvoie tous).
+- `pg.blocks`, `pg.lines`, `pg.images`, `pg.paths` et `pg.texts` listent ce qui est détecté.
+- `pg.select(rect=…, kinds=…)` sélectionne par zone. `pg.below(paragraphe)` sélectionne ce qui est
+  dessous dans la même colonne.
+- Une sélection se déplace (`move`), se met à l'échelle (`scale`, `about=` pour le centre), se
+  recolore (`set_color`) ou se supprime (`delete`). Deux sélections s'additionnent avec `+`.
+
+En ligne de commande :
+
+```bash
+python pdf_elements.py list samples/courrier.pdf > elements.json
+```
+
+```bash
+python pdf_elements.py edit samples/courrier.pdf sortie.pdf script.json
+```
+
+`list` renvoie les paragraphes (texte, emprise, police, taille, couleur, interligne, largeur,
+alignement, puce) et les éléments, ce qu'il faut à une interface pour placer ses zones de
+sélection. `edit` applique un script JSON, ce qui donne directement le format d'une route
+`POST /edit` :
+
+```json
+[
+  {"op": "set_line", "find": "Lyon, le 3", "text": "Marseille, le 14 décembre 2026"},
+  {"op": "set_text", "find": "Madame, Monsieur", "text": "Madame, Monsieur, votre commande…", "flow": true},
+  {"op": "delete", "find": "Référence client", "flow": true},
+  {"op": "color", "find": "Objet", "rgb": [0.1, 0.5, 0.2]},
+  {"op": "move", "find": "Objet", "dx": 0, "dy": -10},
+  {"op": "scale", "image": 0, "factor": 0.9},
+  {"op": "replace_image", "image": 0, "file": "photo.png"}
+]
+```
+
+### Limites
+
+- **Formulaires** (`Do` d'un XObject de type Form) : ils sont déplacés ou supprimés en bloc, mais
+  leur contenu n'est pas analysé. Un texte placé dans un formulaire n'est donc pas modifiable.
+- **Motifs** : un tracé rempli d'un motif (`pattern`) se déplace, mais pas son motif, qui reste
+  attaché à la page.
+- **Remontée de la suite** : le module considère que la suite est ce qui est sous le paragraphe,
+  dans la même colonne. Une mise en page sur plusieurs colonnes qui se chevauchent demande de
+  préciser `flow_until` ou de sélectionner à la main.
+- **`/ActualText` sur plusieurs glyphes** : seul le cas d'un glyphe (ligature, symbole) est
+  conservé quand la ligne est réécrite.
+- **Non testé pour l'instant** : pages pivotées, texte vertical, écritures complexes (il faudrait
+  HarfBuzz pour placer les nouveaux glyphes).
 
 ## Fichiers
 
@@ -193,6 +355,8 @@ les polices de votre charte graphique.
 |---|---|
 | `pdf_text_engine.py` | le moteur (détection + réécriture) et sa ligne de commande |
 | `bench.py` | banc d'essai : aller-retour, vraies modifications et double modification, vérifiés avec MuPDF et PDFium |
+| `pdf_elements.py` | l'éditeur d'éléments (§ 7) : texte, tracés, images, recomposition de paragraphes, et sa ligne de commande |
+| `bench_elements.py` | banc d'essai de l'éditeur : flux octet pour octet, régénération forcée, vraies opérations vérifiées hors zone |
 | `make_sample.js`, `samples/*.html` | génèrent les PDF de test (Chrome via Playwright, LibreOffice) |
 | `samples/` | PDF de test |
-| `out/` | PDF modifiés et planches de comparaison produits par `bench.py` |
+| `out/` | PDF modifiés et planches de comparaison produits par `bench.py` et `bench_elements.py` |

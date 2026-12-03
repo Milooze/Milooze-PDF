@@ -477,7 +477,7 @@ class SystemFonts:
 # Moteur
 # --------------------------------------------------------------------------- #
 class PdfTextEngine:
-    def __init__(self, source, font_dirs=None):
+    def __init__(self, source, font_dirs=None, detect: bool = True):
         self.doc = source if isinstance(source, pymupdf.Document) else pymupdf.open(source)
         self.font_dirs = font_dirs
         self.fonts: dict[int, SourceFont] = {}
@@ -487,7 +487,8 @@ class PdfTextEngine:
         self.kern: dict = {}          # (police, a, b) -> crénage résiduel en em
         self.warnings: list[str] = []
         self._edits: list[tuple[Line, str, str]] = []
-        self._detect()
+        if detect:          # detect=False : seulement l'analyse des polices (cf. pdf_elements.py)
+            self._detect()
 
     # ------------------------------------------------------------------ polices
     _font_index_cache: dict = {}
@@ -584,6 +585,20 @@ class PdfTextEngine:
             except Exception:
                 pass
         return sf
+
+    def font(self, xref: int) -> SourceFont:
+        """Analyse (une seule fois) l'objet police `xref`, sans passer par la détection."""
+        if xref not in self.fonts:
+            basefont = (self.doc.xref_get_key(xref, "BaseFont")[1] or "").lstrip("/")
+            basefont = re.sub(r"#([0-9A-Fa-f]{2})", lambda m: chr(int(m.group(1), 16)), basefont)
+            sf = self._analyze_font(xref, basefont)
+            desc = _descendant(self.doc, xref) or xref
+            pdf_flags = int(float(_resolve(self.doc, desc, "FontDescriptor/Flags") or 0))
+            sf.flags = ((FLAG_MONO if pdf_flags & 1 else 0) | (FLAG_SERIF if pdf_flags & 2 else 0)
+                        | (FLAG_ITALIC if pdf_flags & 64 else 0) | (FLAG_BOLD if pdf_flags & 262144 else 0)
+                        | (FLAG_BOLD if re.search("bold|black|heavy", basefont, re.I) else 0))
+            self.fonts[xref] = sf
+        return self.fonts[xref]
 
     def _font_for_span(self, span, font_names: dict) -> int:
         """xref exacte de la police d'un span (cf. _traced_copy)."""
@@ -1200,17 +1215,7 @@ class PdfTextEngine:
         layouts = defaultdict(list)
         for ln, text, anchor in self._edits:
             layouts[ln.page].append((ln, self._layout(ln, text, anchor)))
-        # Polices de secours : sous-ensemble en conservant les identifiants de glyphes.
-        for fb in (f for f in self.fallbacks.values() if f and f.needed):
-            opts = ft_subset.Options()
-            opts.retain_gids, opts.notdef_outline, opts.name_IDs, opts.font_number = True, True, ["*"], fb.index
-            tt = ft_subset.load_font(fb.path, opts)
-            sub = ft_subset.Subsetter(opts)
-            sub.populate(gids=sorted(fb.needed))
-            sub.subset(tt)
-            bio = io.BytesIO()
-            tt.save(bio)
-            fb.buffer = bio.getvalue()
+        self._subset_fallbacks()
 
         cache, tounicode = {}, {}
         for pno, items in layouts.items():
@@ -1234,8 +1239,24 @@ class PdfTextEngine:
             placed = [p for _, ps in items for p in ps]
             if placed:                             # 3. réécrire avec la police d'origine
                 self._append_stream(page, self._emit(page, placed, cache, tounicode))
+        self._write_tounicode(tounicode)           # 4. copier/coller et recherche corrects
+        self._edits.clear()
 
-        for fx, mapping in tounicode.items():      # 4. copier/coller et recherche corrects
+    def _subset_fallbacks(self):
+        """Polices de secours : sous-ensemble en conservant les identifiants de glyphes."""
+        for fb in (f for f in self.fallbacks.values() if f and f.needed):
+            opts = ft_subset.Options()
+            opts.retain_gids, opts.notdef_outline, opts.name_IDs, opts.font_number = True, True, ["*"], fb.index
+            tt = ft_subset.load_font(fb.path, opts)
+            sub = ft_subset.Subsetter(opts)
+            sub.populate(gids=sorted(fb.needed))
+            sub.subset(tt)
+            bio = io.BytesIO()
+            tt.save(bio)
+            fb.buffer = bio.getvalue()
+
+    def _write_tounicode(self, tounicode: dict):
+        for fx, mapping in tounicode.items():
             if isinstance(fx, tuple):
                 kind, tu = self.doc.xref_get_key(fx[1], "ToUnicode")
                 if kind == "xref" and mapping:
@@ -1255,7 +1276,6 @@ class PdfTextEngine:
                 self.doc.update_object(tux, "<<>>")
                 self.doc.update_stream(tux, _tounicode_cmap(mapping))
                 self.doc.xref_set_key(fx, "ToUnicode", f"{tux} 0 R")
-        self._edits.clear()
 
     def save(self, path):
         self.apply()
