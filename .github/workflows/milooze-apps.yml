@@ -1,0 +1,205 @@
+# Milooze PDF : tests, build web et applications téléchargeables.
+#
+# Les fichiers produits (APK Android, installeurs Windows / macOS / Linux) sont
+# déposés directement sur la page « Releases » du dépôt, sans passer par le
+# stockage d'artefacts d'Actions : celui-ci est plafonné sur un dépôt privé
+# (500 Mo) et une seule exécution produisait plus de 600 Mo de fichiers.
+#
+# Déroulement : tests et build web → release brouillon → chaque application
+# est construite puis jointe au brouillon sous un nom stable → le brouillon
+# est publié comme dernière version quand tout est prêt. Les liens directs
+# (…/releases/latest/download/Milooze-PDF-Windows-portable.exe) ne pointent
+# donc jamais vers une version incomplète.
+name: Milooze PDF — applications
+
+on:
+  push:
+    branches: [main]
+    paths: ['milooze-pdf/**', '.github/workflows/milooze-apps.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: milooze-apps-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TAG: milooze-pdf-v1.0.${{ github.run_number }}
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+
+defaults:
+  run:
+    working-directory: milooze-pdf
+    shell: bash
+
+jobs:
+  web:
+    name: Tests et build web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: milooze-pdf/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
+  draft:
+    name: Release brouillon
+    needs: web
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - name: Création du brouillon (fichiers ajoutés par les jobs suivants)
+        env:
+          # Certificat de signature fourni dans les secrets du dépôt ?
+          SIGNED: ${{ secrets.CSC_LINK != '' && 'oui' || 'non' }}
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'EOF'
+          Version construite à partir du commit ${{ github.sha }}.
+
+          **Windows** : téléchargez `Milooze-PDF-Windows-portable.exe` et double-cliquez dessus (aucune installation),
+          ou `Milooze-PDF-Windows-installateur.exe` pour l'installer avec un raccourci sur le bureau.
+          @@SIGNATURE@@
+
+          **Android** : téléchargez `Milooze-PDF-Android.apk` depuis le téléphone, ouvrez-le et autorisez
+          l'installation d'applications de cette source quand Android le demande.
+
+          **macOS** : `Milooze-PDF-macOS.dmg` (clic droit › Ouvrir la première fois). **Linux** : `.AppImage` ou `.deb`.
+          EOF
+          if [ "$SIGNED" = oui ]; then
+            sig="Les installeurs sont signés : Windows et macOS les ouvrent sans avertissement."
+          else
+            sig="L'application n'est pas signée : si Windows affiche « Windows a protégé votre ordinateur », cliquez sur « Informations complémentaires » puis « Exécuter quand même »."
+          fi
+          sed -i "s|@@SIGNATURE@@|$sig|" notes.md
+          # Relance d'une même exécution : on repart d'un brouillon propre.
+          gh release delete "$TAG" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$TAG" --draft --title "Milooze PDF 1.0.${{ github.run_number }}" \
+            --target "${{ github.sha }}" --notes-file notes.md
+
+  android:
+    name: Application Android (APK)
+    needs: draft
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: milooze-pdf/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - run: npm ci
+      - run: npm run build
+      - run: npx cap sync android
+      - name: Compilation (APK signé avec la clé de débogage, installable directement)
+        working-directory: milooze-pdf/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+          cp app/build/outputs/apk/debug/app-debug.apk ../Milooze-PDF-Android.apk
+      - name: Ajout à la release
+        run: gh release upload "$TAG" Milooze-PDF-Android.apk --clobber
+
+  desktop:
+    name: Application de bureau (${{ matrix.os }})
+    needs: draft
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            milooze-pdf/package-lock.json
+            milooze-pdf/desktop/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - name: Numéro de version (1.0.N, comparé par la vérification des mises à jour)
+        working-directory: milooze-pdf/desktop
+        run: npm version "1.0.${{ github.run_number }}" --no-git-tag-version --allow-same-version
+      - name: Installeurs (electron-builder)
+        working-directory: milooze-pdf/desktop
+        env:
+          # Signature : certificat (.pfx / .p12 en base64, ou URL) et mot de passe
+          # dans les secrets du dépôt. macOS : notarisation si l'identifiant Apple
+          # est fourni. Sans secret, installeurs non signés (macOS : ad hoc).
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          npm ci
+          if [ -n "$CSC_LINK" ]; then
+            echo "Certificat fourni : installeurs signés."
+            extra=""
+            # macOS : identité du certificat au lieu de la signature ad hoc.
+            if [ "${{ runner.os }}" = macOS ]; then extra="-c.mac.identity=null"; fi
+            npm run dist -- $extra
+          else
+            echo "::notice::Pas de certificat (secret CSC_LINK) : installeurs non signés."
+            unset CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
+            CSC_IDENTITY_AUTO_DISCOVERY=false npm run dist
+          fi
+      - name: Ajout à la release (noms stables)
+        working-directory: milooze-pdf/desktop/release
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          ls -la
+          mkdir -p ../out
+          case "${{ runner.os }}" in
+            Windows)
+              cp *-portable.exe ../out/Milooze-PDF-Windows-portable.exe
+              cp *-win-*.exe ../out/Milooze-PDF-Windows-installateur.exe ;;
+            macOS)
+              cp *.dmg ../out/Milooze-PDF-macOS.dmg ;;
+            Linux)
+              cp *.AppImage ../out/Milooze-PDF-Linux.AppImage
+              cp *.deb ../out/Milooze-PDF-Linux.deb ;;
+          esac
+          ls -la ../out
+          test -n "$(ls ../out)"
+          gh release upload "$TAG" ../out/* --clobber
+
+  publish:
+    name: Publication (page Releases)
+    needs: [android, desktop]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - name: Brouillon complet publié comme dernière version
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" --json assets --jq '.assets[].name'
+          gh release edit "$TAG" --draft=false --latest

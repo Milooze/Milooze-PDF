@@ -3,7 +3,7 @@
   "productName": "Milooze PDF",
   "version": "1.0.0",
   "description": "Milooze PDF — relecture, correction et export des PDF générés par IA (application de bureau).",
-  "author": "Mathis Baudoin",
+  "author": "Milooze",
   "license": "UNLICENSED",
   "private": true,
   "main": "main.cjs",
@@ -74,7 +74,7 @@
       ],
       "category": "Office",
       "icon": "build/icon.png",
-      "maintainer": "Mathis Baudoin",
+      "maintainer": "Milooze",
       "desktop": {
         "entry": {
           "StartupWMClass": "Milooze PDF"
@@ -90,11 +90,11 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/Milooze/alternance.git"
+    "url": "https://github.com/Milooze/Milooze-PDF.git"
   },
   "desktopName": "milooze-pdf.desktop",
   "miloozeUpdate": {
-    "repo": "Milooze/alternance",
+    "repo": "Milooze/Milooze-PDF",
     "tagPrefix": "milooze-pdf-v"
   }
 }

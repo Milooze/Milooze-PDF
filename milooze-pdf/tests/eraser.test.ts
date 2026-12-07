@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { PDFDocument, PDFName, StandardFonts } from 'pdf-lib';
 import { describe, expect, it } from 'vitest';
 import { erasePage } from '../src/engine/content/pageContent';
@@ -70,7 +70,8 @@ describe('effacement natif de glyphes', () => {
     expect(Math.abs(kept[0].x - lineBefore.x)).toBeLessThan(0.01);
   });
 
-  it('efface un paragraphe réel du CV (polices TrueType incorporées) sans toucher au reste', async () => {
+  // Ce test lit un PDF personnel qui n'est pas versionné dans ce dépôt : il ne tourne que s'il est présent.
+  it.skipIf(!existsSync('../CV_BAUDOIN_Mathis.pdf'))('efface un paragraphe réel du CV (polices TrueType incorporées) sans toucher au reste', async () => {
     const src = new Uint8Array(readFileSync('../CV_BAUDOIN_Mathis.pdf'));
     const before = await items(src);
     const para = before.filter((i) => /Étudiant en 3e année|actuellement|apprenti chez ORECA|ingénieur de l’ISEN|avec option systèmes/.test(i.str));
