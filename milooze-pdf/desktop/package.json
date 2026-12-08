@@ -1,0 +1,100 @@
+{
+  "name": "milooze-pdf-desktop",
+  "productName": "Milooze PDF",
+  "version": "1.0.0",
+  "description": "Milooze PDF — relecture, correction et export des PDF générés par IA (application de bureau).",
+  "author": "Milooze",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "prepare-app": "node prepare.cjs",
+    "start": "npm run prepare-app && electron .",
+    "dist": "npm run prepare-app && electron-builder --publish never",
+    "dist:win": "npm run prepare-app && electron-builder --win --publish never",
+    "dist:mac": "npm run prepare-app && electron-builder --mac --publish never",
+    "dist:linux": "npm run prepare-app && electron-builder --linux --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.2.3",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "fr.milooze.pdf",
+    "productName": "Milooze PDF",
+    "artifactName": "Milooze-PDF-${version}-${os}-${arch}.${ext}",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "app/**/*",
+      "package.json"
+    ],
+    "asar": true,
+    "fileAssociations": [
+      {
+        "ext": "pdf",
+        "name": "Document PDF",
+        "role": "Editor"
+      }
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "Milooze PDF"
+    },
+    "portable": {
+      "artifactName": "Milooze-PDF-${version}-portable.${ext}"
+    },
+    "mac": {
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "category": "public.app-category.productivity",
+      "icon": "build/icon.png",
+      "identity": "-"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Office",
+      "icon": "build/icon.png",
+      "maintainer": "Milooze",
+      "desktop": {
+        "entry": {
+          "StartupWMClass": "Milooze PDF"
+        }
+      }
+    },
+    "publish": null,
+    "electronLanguages": [
+      "fr",
+      "en-US"
+    ],
+    "compression": "maximum"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Milooze/Milooze-PDF.git"
+  },
+  "desktopName": "milooze-pdf.desktop",
+  "miloozeUpdate": {
+    "repo": "Milooze/Milooze-PDF",
+    "tagPrefix": "milooze-pdf-v"
+  }
+}
